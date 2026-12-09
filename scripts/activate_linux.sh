@@ -2,7 +2,8 @@
 # Activation script for the Linux packaging environment.
 #
 # The GTK development files come from the pixi environment itself (see
-# `[feature.package.target.linux-64.dependencies]`), but conda's pkg-config does
+# `[feature.dev.target.linux.dependencies]`, the `linux` selector covering both
+# linux-64 and linux-aarch64), but conda's pkg-config does
 # not add `$CONDA_PREFIX/lib/pkgconfig` to its search path. Without this the
 # `glib-sys` / `gtk-sys` build scripts fail with "glib-2.0 was not found".
 #

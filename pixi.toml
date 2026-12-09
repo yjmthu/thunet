@@ -2,7 +2,7 @@
 authors = ["THUnet contributors"]
 channels = ["conda-forge"]
 name = "thunet"
-platforms = ["win-64", "linux-64"]
+platforms = ["win-64", "linux-64", "linux-aarch64"]
 
 [tasks]
 
@@ -32,7 +32,11 @@ rust-src = "==1.99.0"
 [feature.dev.target.win-64.dependencies]
 vs2026_win-64 = "*"
 
-[feature.dev.target.linux-64.dependencies]
+# `linux` is a selector, not a platform name: it covers linux-64 and
+# linux-aarch64 alike, so the GTK build stack and the packaging tasks have one
+# definition. CI ships the amd64 `.deb`; the arm64 one is built the same way on
+# an arm64 machine (see README §10).
+[feature.dev.target.linux.dependencies]
 compilers = "*"
 # GTK development files for building `tray-icon` (it links gtk-rs on Linux).
 # conda's pkg-config needs `scripts/activate_linux.sh` to find these `.pc` files.
@@ -47,7 +51,7 @@ libpng = "*"
 brotli = "*"
 bzip2 = "*"
 
-[feature.dev.target.linux-64.activation]
+[feature.dev.target.linux.activation]
 scripts = ["scripts/activate_linux.sh"]
 
 # JDK 21 is the LTS that current AGP and Gradle both support. Gradle is left
@@ -80,12 +84,14 @@ zed-settings = "python scripts/vscode_settings.py"
 # ------------------------------------------------------------------ packaging
 # `pixi run -e package msi`   -> dist/thunet-<version>-x64.msi      (Windows)
 # `pixi run -e package deb`   -> dist/thunet_<version>-1_amd64.deb (Debian/Ubuntu)
+#                                dist/thunet_<version>-1_arm64.deb on linux-aarch64;
+#                                cargo-deb spells the architecture after the machine
 # `pixi run -e package tarball` -> dist/thunet-<version>-linux-x64.tar.gz
 
 [feature.package.target.win-64.dependencies]
 dotnet = "8.*"
 
-[feature.package.target.linux-64.dependencies]
+[feature.package.target.linux.dependencies]
 # The GTK/build dependencies live in the `dev` feature, which this environment
 # includes; only the packaging-specific tools are listed here.
 patchelf = ">=0.19.2,<0.20"
@@ -121,7 +127,7 @@ msi-debug = { cmd = "pwsh -NoProfile -File scripts/build_msi.ps1 -BinPath target
 ] }
 
 
-[feature.package.target.linux-64.tasks]
+[feature.package.target.linux.tasks]
 # The conda linker injects an absolute rpath pointing into this pixi
 # environment; strip it so the tarball/deb use the system GTK at runtime.
 release = "cargo build --release && patchelf --remove-rpath target/release/thunet"

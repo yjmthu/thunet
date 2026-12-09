@@ -564,6 +564,8 @@ pixi run -e package deb-debug  # Debian/Ubuntu: thunet_<version>-1debug_amd64.de
 pixi run -e package tarball    # any Linux: thunet-<version>-linux-x64.tar.gz
 ```
 
+The `.deb` follows the machine: on an arm64 host the same commands produce `thunet_<version>-1_arm64.deb` (and `-1debug_arm64`), because `cargo-deb` takes the architecture from the target. `linux-aarch64` is a declared platform, so the GTK stack and the packaging tools resolve natively there; only amd64 packages are published.
+
 Sources:
 
 | Path | Purpose |
