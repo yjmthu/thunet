@@ -1,8 +1,11 @@
 [Unit]
 Description=THUnet campus network client (background core)
 Documentation=https://github.com/yjmthu/thunet
-After=network-online.target
-Wants=network-online.target
+# Start as soon as the base system is up. network-online.target waits for a
+# network manager to report real connectivity (DHCP, 802.1X, Wi-Fi), which
+# can lag far behind boot; the core probes a pessimistic first verdict and
+# retries on its own as the link comes up, so ordering it after the network
+# would only delay the first login.
 
 [Service]
 Type=simple

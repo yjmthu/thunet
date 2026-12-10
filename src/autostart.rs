@@ -2387,8 +2387,9 @@ mod imp {
     format!(
       "[Unit]\n\
        Description=THUnet campus network client (background core)\n\
-       After=network-online.target\n\
-       Wants=network-online.target\n\
+       # Start as soon as the base system is up: network-online.target waits\n\
+       # for a network manager to report real connectivity, which can lag far\n\
+       # behind boot, while the core retries on its own as the link comes up.\n\
        \n\
        [Service]\n\
        Type=simple\n\
