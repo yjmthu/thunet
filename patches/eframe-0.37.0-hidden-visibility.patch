@@ -1,0 +1,68 @@
+--- a/src/native/glow_integration.rs
++++ b/src/native/glow_integration.rs
+@@ -676,8 +676,14 @@
+             egui_winit::update_viewport_info(&mut viewport.info, &egui_ctx, window, false);
+ 
+             // A hidden window is not painted, since nothing would be shown — unless someone
+-            // wants the pixels anyway, e.g. to screenshot an app that is in the background:
+-            let is_visible = viewport.info.visible().unwrap_or(true)
++            // wants the pixels anyway, e.g. to screenshot an app that is in the background.
++            //
++            // `ViewportInfo::visible` knows only `minimized` and `occluded`; a window hidden
++            // with `ViewportCommand::Visible(false)` is neither, and winit reports it through
++            // `is_visible` alone. `None` means the platform cannot tell (Wayland), which
++            // keeps the old answer.
++            let window_visible = window.is_visible() != Some(false);
++            let is_visible = (window_visible && viewport.info.visible().unwrap_or(true))
+                 || viewport
+                     .actions_requested
+                     .iter()
+@@ -1693,7 +1699,13 @@
+     let Some(viewport) = viewports.get(&viewport_id) else {
+         return false;
+     };
+-    if viewport.info.visible().unwrap_or(true) {
++    // A window hidden with `Visible(false)` is not minimized or occluded, so winit's
++    // `is_visible` is what says whether there is anything to show for it.
++    let window_visible = viewport
++        .window
++        .as_ref()
++        .is_none_or(|window| window.is_visible() != Some(false));
++    if window_visible && viewport.info.visible().unwrap_or(true) {
+         return true;
+     }
+     viewports.values().any(|child| {
+--- a/src/native/wgpu_integration.rs
++++ b/src/native/wgpu_integration.rs
+@@ -682,8 +682,14 @@
+             egui_winit::update_viewport_info(info, &integration.egui_ctx, window, false);
+ 
+             // A hidden window is not painted, since nothing would be shown — unless someone
+-            // wants the pixels anyway, e.g. to screenshot an app that is in the background:
+-            let is_visible = viewport.info.visible().unwrap_or(true)
++            // wants the pixels anyway, e.g. to screenshot an app that is in the background.
++            //
++            // `ViewportInfo::visible` knows only `minimized` and `occluded`; a window hidden
++            // with `ViewportCommand::Visible(false)` is neither, and winit reports it through
++            // `is_visible` alone. `None` means the platform cannot tell (Wayland), which
++            // keeps the old answer.
++            let window_visible = window.is_visible() != Some(false);
++            let is_visible = (window_visible && viewport.info.visible().unwrap_or(true))
+                 || viewport
+                     .actions_requested
+                     .iter()
+@@ -1190,7 +1196,13 @@
+     let Some(viewport) = viewports.get(&viewport_id) else {
+         return false;
+     };
+-    if viewport.info.visible().unwrap_or(true) {
++    // A window hidden with `Visible(false)` is not minimized or occluded, so winit's
++    // `is_visible` is what says whether there is anything to show for it.
++    let window_visible = viewport
++        .window
++        .as_ref()
++        .is_none_or(|window| window.is_visible() != Some(false));
++    if window_visible && viewport.info.visible().unwrap_or(true) {
+         return true;
+     }
+     viewports.values().any(|child| {

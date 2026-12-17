@@ -537,10 +537,13 @@ pwsh -File scripts/winget_manifest.ps1 -BaseUrl https://github.com/<you>/thunet/
 前置条件：Rust 1.90 或更高（edition 2024），以及用于窗口依赖的 C 工具链。仓库用 [pixi](https://pixi.sh) 固定全部依赖：
 
 ```
+pixi run -e dev prepare-eframe
 pixi run -e dev cargo build --release
 pixi run -e dev cargo test
 pixi run -e dev cargo fmt
 ```
+
+窗口使用 `eframe 0.37.0`，并带有 `patches/eframe-0.37.0-hidden-visibility.patch` 中针对隐藏窗口可见性判断的小修复。`pixi run -e dev prepare-eframe` 会把补丁应用到被 git 忽略的 `local/eframe` 里的原始 crate 上，`[patch.crates-io]` 让 Cargo 指向该目录；首次 clone 后或修改补丁后运行一次即可，目录可随时删除重建。
 
 用 rust-analyzer 编辑还需要一步：工具链装在 pixi 环境里（Windows 是 `Library/bin`，Linux 是 `bin` 加上 GTK 的 `PKG_CONFIG_PATH`），而 rust-analyzer 是独立进程，看不到这些。`pixi run -e dev vscode-settings` 会把本机路径写进被 git 忽略的 `.vscode/settings.json`，这样不用从 pixi shell 启动编辑器，也能有补全、悬浮、跳转和诊断。同一条命令还会写出被 git 忽略的 `.zed/settings.json`，把同样的环境交给 Zed 的 rust-analyzer。
 
@@ -573,6 +576,7 @@ pixi run -e package tarball    # 任意 Linux: thunet-<version>-linux-x64.tar.gz
 | `assets/thunet.desktop` | `.deb` 安装的启动器条目 |
 | `assets/completions/` | `.deb` 安装的 bash/zsh/fish 补全脚本；单元测试保证它们与 CLI 定义同步 |
 | `scripts/make_icon.py` | 重新生成图标资源（`pixi run -e tools python scripts/make_icon.py`） |
+| `scripts/prepare_eframe.py` | 把 `patches/eframe-0.37.0-hidden-visibility.patch` 应用到 `local/eframe`（`pixi run -e dev prepare-eframe`） |
 
 注意事项：
 

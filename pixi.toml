@@ -5,6 +5,9 @@ name = "thunet"
 platforms = ["win-64", "linux-64", "linux-aarch64"]
 
 [tasks]
+# Apply patches/eframe-0.37.0-hidden-visibility.patch to a pristine eframe
+# crate in local/eframe (git-ignored); every build path runs this first.
+prepare-eframe = "python scripts/prepare_eframe.py"
 
 [environments]
 tools = ["tools"]
@@ -70,9 +73,13 @@ gradle = "*"
 # process and therefore cannot launch on Windows ("not a valid Win32
 # application"). Bash is spelled out on both platforms - the Rust step already
 # needs it - so one definition serves Linux CI and a Windows machine alike.
-apk-debug = { cmd = "bash ./gradlew assembleDebug", cwd = "android" }
+apk-debug = { cmd = "bash ./gradlew assembleDebug", cwd = "android", depends-on = [
+  "prepare-eframe",
+] }
 # arm64 only, and unsigned until a release key exists (see README §10).
-apk-release = { cmd = "bash ./gradlew assembleRelease", cwd = "android" }
+apk-release = { cmd = "bash ./gradlew assembleRelease", cwd = "android", depends-on = [
+  "prepare-eframe",
+] }
 
 [feature.dev.tasks]
 # Refresh `.vscode/settings.json` and `.zed/settings.json` so rust-analyzer
@@ -118,8 +125,10 @@ winget = { cmd = "pwsh -NoProfile -File scripts/winget_manifest.ps1", depends-on
 
 # `release` is platform specific: only Linux needs the rpath fixup.
 [feature.package.target.win-64.tasks]
-release = "cargo build --release"
-debug = "cargo build"
+release = { cmd = "cargo build --release", depends-on = [
+  "prepare-eframe",
+] }
+debug = { cmd = "cargo build", depends-on = ["prepare-eframe"] }
 # Local debugging: package the debug executable without the release profile's
 # LTO; the settings footer shows `Debug` so the two cannot be confused.
 msi-debug = { cmd = "pwsh -NoProfile -File scripts/build_msi.ps1 -BinPath target/debug/thunet.exe -Suffix -debug", depends-on = [
@@ -131,14 +140,18 @@ msi-debug = { cmd = "pwsh -NoProfile -File scripts/build_msi.ps1 -BinPath target
 [feature.package.target.linux.tasks]
 # The conda linker injects an absolute rpath pointing into this pixi
 # environment; strip it so the tarball/deb use the system GTK at runtime.
-release = "cargo build --release && patchelf --remove-rpath target/release/thunet"
+release = { cmd = "cargo build --release && patchelf --remove-rpath target/release/thunet", depends-on = [
+  "prepare-eframe",
+] }
 
 # Local debugging: same binary layout as `msi-debug`, without the release
 # profile's LTO. `cargo-deb` refuses the built-in dev profile, so the build uses
 # the `pkgdebug` profile from Cargo.toml, and `--no-strip` keeps its symbols.
 # `--no-build` reuses the binary `debug` already built and patched; the
 # `1debug` revision marks the file and sorts above the plain `-1` package.
-debug = "cargo build --profile pkgdebug && patchelf --remove-rpath target/pkgdebug/thunet"
+debug = { cmd = "cargo build --profile pkgdebug && patchelf --remove-rpath target/pkgdebug/thunet", depends-on = [
+  "prepare-eframe",
+] }
 deb-debug = { cmd = "cargo deb --no-build --profile pkgdebug --no-strip --deb-revision 1debug -o dist", depends-on = [
   "deb-tool",
   "debug",

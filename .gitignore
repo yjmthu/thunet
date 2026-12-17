@@ -5,6 +5,9 @@
 # Cargo build output
 target/
 
+# generated patched dependencies (scripts/prepare_eframe.py)
+/local/
+
 # packaging output (msi / deb / tarball, winget manifests)
 dist/
 

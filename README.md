@@ -547,10 +547,13 @@ The implementation is in `src/srun.rs` (protocol) and `src/session.rs` (state ma
 Prerequisites: Rust 1.90 or newer (edition 2024) and a C toolchain for the windowing dependencies. The repository pins everything through [pixi](https://pixi.sh):
 
 ```
+pixi run -e dev prepare-eframe
 pixi run -e dev cargo build --release
 pixi run -e dev cargo test
 pixi run -e dev cargo fmt
 ```
+
+The window uses `eframe 0.37.0` with a small hidden-window visibility fix in `patches/eframe-0.37.0-hidden-visibility.patch`. `pixi run -e dev prepare-eframe` applies it to the pristine crate in the git-ignored `local/eframe`, which `[patch.crates-io]` feeds to Cargo; run it once after a fresh clone or whenever the patch changes, and the directory can be deleted and rebuilt the same way.
 
 Editing with rust-analyzer needs one extra step, because the toolchain lives inside the pixi environment (Windows `Library/bin`, Linux `bin` plus the GTK `PKG_CONFIG_PATH`) and rust-analyzer is a separate process that cannot see it. `pixi run -e dev vscode-settings` writes the local, git-ignored `.vscode/settings.json` with this machine's paths, so the editor gets completion, hover, go-to-definition and diagnostics without being started from a pixi shell. The same command also writes the git-ignored `.zed/settings.json`, which hands the same environment to Zed's rust-analyzer.
 
@@ -583,6 +586,7 @@ Sources:
 | `assets/thunet.desktop` | Launcher entry installed by the `.deb` |
 | `assets/completions/` | bash/zsh/fish completion scripts installed by the `.deb`; a unit test keeps them in sync with the CLI |
 | `scripts/make_icon.py` | Regenerates the icon assets for Windows, Linux and Android (`pixi run -e tools python scripts/make_icon.py`) |
+| `scripts/prepare_eframe.py` | Applies `patches/eframe-0.37.0-hidden-visibility.patch` to `local/eframe` (`pixi run -e dev prepare-eframe`) |
 | `scripts/android_build.sh` | Builds the Rust core into `android/app/src/main/jniLibs` (called by Gradle and by `pixi run -e android apk-debug`) |
 
 Notes:
@@ -601,6 +605,8 @@ The Android port keeps the same crate: one Activity, egui for the UI, and the co
 pixi run -e android apk-debug          # android/app/build/outputs/apk/debug/app-debug.apk
 pixi run -e android apk-release        # android/app/build/outputs/apk/release/app-release.apk
 ```
+
+The Android tasks also run `prepare-eframe` first; when invoking Gradle directly, run `pixi run -e android prepare-eframe` once beforehand.
 
 What that runs:
 

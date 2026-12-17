@@ -159,6 +159,16 @@ winit = { version = "0.30", default-features = false, features = [
   "wayland-csd-adwaita",
 ] }
 
+# eframe decides whether to paint from `ViewportInfo::visible()` (minimized or
+# occluded) and ignores `Window::is_visible()`, so a window hidden with
+# `ViewportCommand::Visible(false)` still runs `ui()` and a full draw on every
+# tick. A hidden window must stay logic-only on every platform;
+# `patches/eframe-0.37.0-hidden-visibility.patch` carries the correction for
+# both renderers, and `scripts/prepare_eframe.py` applies it to the pristine
+# crate in the git-ignored `local/eframe`.
+[patch.crates-io]
+eframe = { path = "local/eframe" }
+
 # `cargo deb` (pixi run -e package deb). The binary, launcher entry and icon are
 # installed system-wide; user settings and autostart stay per user.
 [package.metadata.deb]

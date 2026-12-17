@@ -6930,10 +6930,20 @@ fn wayland_without_x11() -> bool {
   }
 }
 
-/// OpenGL first (smallest footprint), then wgpu. Virtual machines and RDP
-/// sessions often expose only OpenGL 1.1, where `egui_glow` refuses to start and
-/// the process used to die with exit code 1 before any window appeared;
-/// `THUNET_RENDERER=wgpu` skips straight to the fallback.
+/// Linux prefers wgpu (Vulkan): the NVIDIA OpenGL driver (glow/GLX) leaks
+/// memory on every painted frame. The other desktops keep OpenGL first for its
+/// smaller footprint, with wgpu behind it for machines whose OpenGL is too old
+/// to start it (the winget validation VM is one, RDP sessions and old drivers
+/// are the others). Virtual machines and RDP sessions that expose only OpenGL
+/// 1.1 skip to the fallback; `THUNET_RENDERER=wgpu` or `glow` pins one backend.
+#[cfg(target_os = "linux")]
+const DESKTOP_RENDERERS: &[eframe::Renderer] =
+  &[eframe::Renderer::Wgpu, eframe::Renderer::Glow];
+
+#[cfg(all(not(target_os = "linux"), not(target_os = "android")))]
+const DESKTOP_RENDERERS: &[eframe::Renderer] =
+  &[eframe::Renderer::Glow, eframe::Renderer::Wgpu];
+
 #[cfg(target_os = "android")]
 type AndroidApp = winit::platform::android::activity::AndroidApp;
 #[cfg(not(target_os = "android"))]
@@ -6955,23 +6965,15 @@ fn run_all(cfg: Config, minimized: bool, android_app: AndroidApp) -> Result<(), 
   if crate::ipc::portable() {
     set_portable_app_id();
   }
-  let force_wgpu = std::env::var("THUNET_RENDERER")
-    .map(|v| v.eq_ignore_ascii_case("wgpu"))
-    .unwrap_or(false);
   // Android ships one backend: EGL/glow is the only path a phone has, and wgpu
-  // is most of the `.so`'s size there. The desktop keeps both - glow first, and
-  // wgpu for the machines whose OpenGL is too old to start it (the winget
-  // validation VM is one, RDP sessions and old drivers are the others).
+  // is most of the `.so`'s size there.
   #[cfg(target_os = "android")]
-  let attempts: &[eframe::Renderer] = {
-    let _ = force_wgpu;
-    &[eframe::Renderer::Glow]
-  };
+  let attempts: &[eframe::Renderer] = &[eframe::Renderer::Glow];
   #[cfg(not(target_os = "android"))]
-  let attempts: &[eframe::Renderer] = if force_wgpu {
-    &[eframe::Renderer::Wgpu]
-  } else {
-    &[eframe::Renderer::Glow, eframe::Renderer::Wgpu]
+  let attempts: &[eframe::Renderer] = match std::env::var("THUNET_RENDERER") {
+    Ok(v) if v.eq_ignore_ascii_case("wgpu") => &[eframe::Renderer::Wgpu],
+    Ok(v) if v.eq_ignore_ascii_case("glow") => &[eframe::Renderer::Glow],
+    _ => DESKTOP_RENDERERS,
   };
   let mut last = String::from("no renderer available");
   for renderer in attempts {
