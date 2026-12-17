@@ -23,12 +23,16 @@
 .PARAMETER License
   SPDX license shown in winget; must match what you actually ship.
 
+.PARAMETER PrivacyUrl
+  Public URL of the privacy policy; winget repository policy 1.5.1 requires it.
+
 .PARAMETER Msi
   Path to the MSI. Defaults to dist/thunet-<version>-x64.msi.
 #>
 param(
   [string]$BaseUrl = "",
   [string]$License = "MIT",
+  [string]$PrivacyUrl = "https://github.com/yjmthu/thunet/blob/main/PRIVACY.md",
   [string]$Msi = ""
 )
 
@@ -143,6 +147,7 @@ PackageIdentifier: $identifier
 PackageVersion: $version
 PackageLocale: en-US
 Publisher: THUnet contributors
+PrivacyUrl: $PrivacyUrl
 PackageName: THUnet
 License: $License
 ShortDescription: Tray client for the Tsinghua University campus network.

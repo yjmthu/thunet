@@ -377,6 +377,8 @@ The password has no `argv` form at all: it is only ever read from stdin, so it n
 
 ## 6. Where your data lives
 
+The app's privacy policy is in [PRIVACY.md](PRIVACY.md).
+
 There are two directories: the window's per-user preferences and the core's machine-wide state.
 
 | | Per-user (window) | Machine-wide (core) |
