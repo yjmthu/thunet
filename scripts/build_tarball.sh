@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the portable Linux tarball.
 #
-# The version comes from Cargo.toml unless one is passed explicitly:
+# The version comes from Cargo.toml unless one is passed explicitly, and the
+# archive name follows the machine's architecture (`x64` or `arm64`):
 #     pixi run -e package tarball
 #     bash scripts/build_tarball.sh 0.2.0
 set -euo pipefail
@@ -18,8 +19,17 @@ if [ -z "$version" ]; then
   exit 1
 fi
 
+case "$(uname -m)" in
+  x86_64|amd64) arch=x64 ;;
+  aarch64|arm64) arch=arm64 ;;
+  *)
+    echo "unsupported machine type $(uname -m)" >&2
+    exit 1
+    ;;
+esac
+
 stage="dist/thunet"
-archive="dist/thunet-$version-linux-x64.tar.gz"
+archive="dist/thunet-$version-linux-$arch.tar.gz"
 
 rm -rf "$stage"
 mkdir -p "$stage"

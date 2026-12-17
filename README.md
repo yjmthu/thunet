@@ -46,8 +46,10 @@ One executable, no runtime dependencies, no console window; runs on Windows, Lin
    | System | File | Install with |
    | --- | --- | --- |
    | Windows | `thunet-<version>-x64.msi` | double-click, `msiexec /i thunet-<version>-x64.msi` (administrator rights, installs to `Program Files`; one or two elevation prompts, see [§7](#7-installing-uninstalling-shortcuts)), or `winget install --id THUnet.THUnet -e` once published (see [Installing with winget](#8-installing-with-winget)) |
-   | Debian / Ubuntu | `thunet_<version>-1_amd64.deb` | `sudo apt install ./thunet_<version>-1_amd64.deb` |
-   | other Linux | `thunet-<version>-linux-x64.tar.gz` | unpack and run `./thunet` (optionally `./thunet shortcut` for a desktop launcher) |
+   | Debian / Ubuntu (x86-64) | `thunet_<version>-1_amd64.deb` | `sudo apt install ./thunet_<version>-1_amd64.deb` |
+   | Debian / Ubuntu (arm64) | `thunet_<version>-1_arm64.deb` | `sudo apt install ./thunet_<version>-1_arm64.deb` |
+   | other Linux (x86-64) | `thunet-<version>-linux-x64.tar.gz` | unpack and run `./thunet` (optionally `./thunet shortcut` for a desktop launcher) |
+   | other Linux (arm64) | `thunet-<version>-linux-arm64.tar.gz` | unpack and run `./thunet` (optionally `./thunet shortcut` for a desktop launcher) |
    | Android 13+ (arm64) | `thunet-<version>-arm64.apk` | download it on the phone and tap it (sideloading; see [Android](#android)) |
 
 2. **Run it.** Start `THUnet` from the Start Menu / application menu, or run `thunet` in a terminal. A small window opens; everything the app does is written to the log strip at the bottom of that window.
@@ -566,7 +568,7 @@ pixi run -e package deb-debug  # Debian/Ubuntu: thunet_<version>-1debug_amd64.de
 pixi run -e package tarball    # any Linux: thunet-<version>-linux-x64.tar.gz
 ```
 
-The `.deb` follows the machine: on an arm64 host the same commands produce `thunet_<version>-1_arm64.deb` (and `-1debug_arm64`), because `cargo-deb` takes the architecture from the target. `linux-aarch64` is a declared platform, so the GTK stack and the packaging tools resolve natively there; only amd64 packages are published.
+The `.deb` and the tarball follow the machine: on an arm64 host the same commands produce `thunet_<version>-1_arm64.deb` (and `-1debug_arm64`) and `thunet-<version>-linux-arm64.tar.gz`, because `cargo-deb` takes the architecture from the target and the tarball script from `uname -m`. `linux-aarch64` is a declared platform, so the GTK stack and the packaging tools resolve natively there; CI builds both architectures on matching native runners (`ubuntu-22.04` and `ubuntu-22.04-arm`) and publishes both `.deb` files and both tarballs.
 
 Sources:
 

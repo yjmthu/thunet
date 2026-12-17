@@ -138,10 +138,22 @@ jobs:
   # `patchelf` strips the absolute rpath conda's linker injects into the
   # binary (otherwise it would point at this runner and break user installs).
   linux-packages:
-    name: deb, tarball
-    # Fixed image (not ubuntu-latest) so the build only changes when we change
-    # it. The real glibc floor comes from conda's sysroot, not from the image.
-    runs-on: ubuntu-22.04
+    name: deb, tarball (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Fixed image (not ubuntu-latest) so the build only changes when we
+          # change it. The real glibc floor comes from conda's sysroot, not from
+          # the image. Both architectures build natively: the arm64 runner is a
+          # standard GitHub-hosted arm64 machine, free on public repositories.
+          - runner: ubuntu-22.04
+            arch: amd64
+            tarball_arch: x64
+          - runner: ubuntu-22.04-arm
+            arch: arm64
+            tarball_arch: arm64
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
 
@@ -202,8 +214,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          deb="dist/thunet_${VERSION}-1_amd64.deb"
-          tarball="dist/thunet-${VERSION}-linux-x64.tar.gz"
+          deb="dist/thunet_${VERSION}-1_${{ matrix.arch }}.deb"
+          tarball="dist/thunet-${VERSION}-linux-${{ matrix.tarball_arch }}.tar.gz"
           test -f "$deb" && test -f "$tarball" || { ls -l dist; exit 1; }
           dpkg-deb -I "$deb"
           tar -tzf "$tarball"
@@ -221,8 +233,8 @@ jobs:
           SUFFIX: ${{ steps.version.outputs.suffix }}
         run: |
           set -euo pipefail
-          mv "dist/thunet_${VERSION}-1_amd64.deb" "dist/thunet_${VERSION}-1${SUFFIX}_amd64.deb"
-          mv "dist/thunet-${VERSION}-linux-x64.tar.gz" "dist/thunet-${VERSION}${SUFFIX}-linux-x64.tar.gz"
+          mv "dist/thunet_${VERSION}-1_${{ matrix.arch }}.deb" "dist/thunet_${VERSION}-1${SUFFIX}_${{ matrix.arch }}.deb"
+          mv "dist/thunet-${VERSION}-linux-${{ matrix.tarball_arch }}.tar.gz" "dist/thunet-${VERSION}${SUFFIX}-linux-${{ matrix.tarball_arch }}.tar.gz"
 
       # Appends to the release the Windows job creates (or creates it when this
       # job gets there first). No generate_release_notes here: the release body
@@ -234,8 +246,8 @@ jobs:
           tag_name: ${{ steps.version.outputs.tag }}
           prerelease: ${{ steps.version.outputs.prerelease }}
           files: |
-            dist/thunet_*_amd64.deb
-            dist/thunet-*-linux-x64.tar.gz
+            dist/thunet_*_${{ matrix.arch }}.deb
+            dist/thunet-*-linux-${{ matrix.tarball_arch }}.tar.gz
 
   # ------------------------------------------------------------------ Android
   # The APK is published **unsigned**: the signing key is a keystore kept outside

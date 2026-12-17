@@ -46,8 +46,10 @@
    | 系统 | 文件 | 安装方式 |
    | --- | --- | --- |
    | Windows | `thunet-<version>-x64.msi` | 双击、`msiexec /i thunet-<version>-x64.msi`（需管理员权限，装到 `Program Files`；会弹一次或两次提权提示，见 [§7](#7-安装卸载快捷方式)），发布后也可以 `winget install --id THUnet.THUnet -e`（见 [用 winget 安装](#8-用-winget-安装)） |
-   | Debian / Ubuntu | `thunet_<version>-1_amd64.deb` | `sudo apt install ./thunet_<version>-1_amd64.deb` |
-   | 其他 Linux | `thunet-<version>-linux-x64.tar.gz` | 解压后运行 `./thunet`（可选 `./thunet shortcut` 生成桌面图标） |
+   | Debian / Ubuntu（x86-64） | `thunet_<version>-1_amd64.deb` | `sudo apt install ./thunet_<version>-1_amd64.deb` |
+   | Debian / Ubuntu（arm64） | `thunet_<version>-1_arm64.deb` | `sudo apt install ./thunet_<version>-1_arm64.deb` |
+   | 其他 Linux（x86-64） | `thunet-<version>-linux-x64.tar.gz` | 解压后运行 `./thunet`（可选 `./thunet shortcut` 生成桌面图标） |
+   | 其他 Linux（arm64） | `thunet-<version>-linux-arm64.tar.gz` | 解压后运行 `./thunet`（可选 `./thunet shortcut` 生成桌面图标） |
    | Android 13+（arm64） | `thunet-<version>-arm64.apk` | 在手机上下载后点开安装（侧载，见 [Android](#android)） |
 
 2. **运行。** 从开始菜单 / 应用菜单打开 `THUnet`，或在终端里执行 `thunet`。会弹出一个小窗口，程序做的每件事都会写到窗口底部的日志条里。
@@ -555,6 +557,8 @@ pixi run -e package deb        # Debian/Ubuntu: thunet_<version>-1_amd64.deb
 pixi run -e package deb-debug  # Debian/Ubuntu: thunet_<version>-1debug_amd64.deb（debug 二进制，快）
 pixi run -e package tarball    # 任意 Linux: thunet-<version>-linux-x64.tar.gz
 ```
+
+`.deb` 和 tarball 都跟随本机架构：在 arm64 机器上同样命令产出 `thunet_<version>-1_arm64.deb`（以及 `-1debug_arm64`）和 `thunet-<version>-linux-arm64.tar.gz`，前者由 `cargo-deb` 按目标架构命名，后者由脚本按 `uname -m` 命名。`linux-aarch64` 是已声明的平台，GTK 栈和打包工具原生解析；CI 用对应架构的原生 runner（`ubuntu-22.04` 与 `ubuntu-22.04-arm`）构建，两种 `.deb` 和两种 tarball 都会发布。
 
 相关文件：
 

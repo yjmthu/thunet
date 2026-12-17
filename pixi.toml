@@ -34,8 +34,8 @@ vs2026_win-64 = "*"
 
 # `linux` is a selector, not a platform name: it covers linux-64 and
 # linux-aarch64 alike, so the GTK build stack and the packaging tasks have one
-# definition. CI ships the amd64 `.deb`; the arm64 one is built the same way on
-# an arm64 machine (see README §10).
+# definition. CI builds both on matching native runners (amd64 on ubuntu-22.04,
+# arm64 on ubuntu-22.04-arm; see README §10).
 [feature.dev.target.linux.dependencies]
 compilers = "*"
 # GTK development files for building `tray-icon` (it links gtk-rs on Linux).
@@ -87,6 +87,7 @@ zed-settings = "python scripts/vscode_settings.py"
 #                                dist/thunet_<version>-1_arm64.deb on linux-aarch64;
 #                                cargo-deb spells the architecture after the machine
 # `pixi run -e package tarball` -> dist/thunet-<version>-linux-x64.tar.gz
+#                                  (linux-arm64.tar.gz on linux-aarch64)
 
 [feature.package.target.win-64.dependencies]
 dotnet = "8.*"
