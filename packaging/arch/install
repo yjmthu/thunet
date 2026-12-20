@@ -1,0 +1,77 @@
+# Arch Linux maintainer script, packaged as `.INSTALL` in the `.pkg.tar.zst`.
+#
+# The Debian package keeps the same lifecycle in `packaging/debian/`
+# (`prerm` / `postinst` / `postrm`); pacman's hooks map one to one:
+# `pre_upgrade` / `post_upgrade` for an upgrade or reinstall and
+# `pre_remove` / `post_remove` for a real removal.
+#
+# Fresh install: the unit is unpacked but neither enabled nor started, exactly
+# like the MSI and the .deb, which leave the service unregistered. Registering
+# the core is the user's decision - *Start with the system* in the settings
+# page, or `thunet service enable`, both of which ask for administrator rights
+# - and starting it now is a separate, explicit `thunet service start` or the
+# status page's *Start* button.
+#
+# Upgrade: the machine-wide quit in `pre_upgrade` stopped the core and recorded
+# whether it was running, in /run/thunet-core-was-running. `post_upgrade` runs
+# `service-restore`, which reads that marker and starts the new binary only
+# then, so the state the user chose survives the install: a core that was up
+# comes back, one that was stopped stays stopped. The running state decides,
+# never `is-enabled`, so a machine whose owner turned autostart off but started
+# the core by hand keeps working across the upgrade.
+
+pre_upgrade() {
+  /usr/bin/thunet --machine quit --all-sessions --timeout 3000 || true
+}
+
+post_upgrade() {
+  # Arch's 30-systemd-daemon-reload-system.hook runs only after the whole
+  # transaction, which is after this scriptlet; reload now so the systemd
+  # manager already knows the unpacked unit when service-restore starts it.
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload || true
+  fi
+  /usr/bin/thunet --machine service-restore || true
+}
+
+pre_remove() {
+  /usr/bin/thunet --machine quit --all-sessions --timeout 3000 || true
+}
+
+# Remove the tray autostart entry each user's own copy left in their home. XDG
+# has no shared place for it, so the package is the only thing that can delete
+# it. Only the file this application writes is removed: `~/.config/thunet`
+# (preferences) and everything else in the home stay, because they belong to
+# the user, not to the package. Homes come from `getent passwd` rather than an
+# assumed /home (ostree uses /var/home, root's is /root).
+remove_tray_entries() {
+  for home in $(getent passwd | awk -F: '$3 >= 1000 && $3 != 65534 && $7 !~ /(nologin|false)$/ {print $6}') /root; do
+    file="$home/.config/autostart/thunet.desktop"
+    [ -f "$file" ] || continue
+    grep -q thunet "$file" 2>/dev/null || continue
+    rm -f "$file" || true
+  done
+}
+
+post_remove() {
+  # `StateDirectory=thunet` under `DynamicUser=yes` keeps the real state in
+  # /var/lib/private/thunet (0700, owned by the transient service user) and
+  # leaves /var/lib/thunet as a symlink to it. `rm -rf` on the link removes
+  # the link only, so the sealed credential and the key would outlive the
+  # product; the private path needs naming explicitly.
+  rm -rf /var/lib/thunet /var/lib/private/thunet
+  # The quit step's two records - and the transient socket of the machine-wide
+  # signal - live in /run, not in the state directory: `RuntimeDirectory=thunet`
+  # is deleted by systemd when the unit stops. `post_upgrade` normally deletes
+  # both by reading them; a real removal never runs it, so whatever is left
+  # over goes here. `/run` is tmpfs, so this is only about not leaving them
+  # behind until the next reboot.
+  rm -f /run/thunet-quit-record /run/thunet-core-was-running /run/thunet-quit.sock
+  remove_tray_entries
+  # Only a real removal drops the registration; an upgrade never reaches this
+  # hook. The boot symlink would dangle once the unit file is gone.
+  if [ -d /run/systemd/system ]; then
+    systemctl disable thunet.service || true
+    systemctl daemon-reload || true
+  fi
+}

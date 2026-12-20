@@ -27,6 +27,7 @@ crash.log
 # installers are built into dist/ and uploaded as release assets
 *.msi
 *.deb
+*.pkg.tar.zst
 *.tar.gz
 
 # editor / OS droppings

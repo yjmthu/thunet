@@ -95,6 +95,8 @@ zed-settings = "python scripts/vscode_settings.py"
 #                                cargo-deb spells the architecture after the machine
 # `pixi run -e package tarball` -> dist/thunet-<version>-linux-x64.tar.gz
 #                                  (linux-arm64.tar.gz on linux-aarch64)
+# `pixi run -e package pacman` -> dist/thunet-<version>-1-x86_64.pkg.tar.zst
+#                                 (aarch64 on linux-aarch64)
 
 [feature.package.target.win-64.dependencies]
 dotnet = "8.*"
@@ -103,6 +105,8 @@ dotnet = "8.*"
 # The GTK/build dependencies live in the `dev` feature, which this environment
 # includes; only the packaging-specific tools are listed here.
 patchelf = ">=0.19.2,<0.20"
+# `tar --zstd` in scripts/build_pacman.sh calls the zstd binary from PATH.
+zstd = "*"
 
 [feature.package.tasks]
 # WiX v5 as a project-local .NET tool: no global install, no admin rights.
@@ -156,3 +160,6 @@ deb-debug = { cmd = "cargo deb --no-build --profile pkgdebug --no-strip --deb-re
   "deb-tool",
   "debug",
 ] }
+# Arch Linux: assembled directly with tar + zstd (scripts/build_pacman.sh), so
+# no makepkg or Arch host is needed.
+pacman = { cmd = "bash scripts/build_pacman.sh", depends-on = ["release"] }

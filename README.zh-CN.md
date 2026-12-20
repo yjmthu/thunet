@@ -48,6 +48,8 @@
    | Windows | `thunet-<version>-x64.msi` | 双击、`msiexec /i thunet-<version>-x64.msi`（需管理员权限，装到 `Program Files`；会弹一次或两次提权提示，见 [§7](#7-安装卸载快捷方式)），发布后也可以 `winget install --id THUnet.THUnet -e`（见 [用 winget 安装](#8-用-winget-安装)） |
    | Debian / Ubuntu（x86-64） | `thunet_<version>-1_amd64.deb` | `sudo apt install ./thunet_<version>-1_amd64.deb` |
    | Debian / Ubuntu（arm64） | `thunet_<version>-1_arm64.deb` | `sudo apt install ./thunet_<version>-1_arm64.deb` |
+   | Arch Linux（x86-64） | `thunet-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./thunet-<version>-1-x86_64.pkg.tar.zst` |
+   | Arch Linux（aarch64） | `thunet-<version>-1-aarch64.pkg.tar.zst` | `sudo pacman -U ./thunet-<version>-1-aarch64.pkg.tar.zst` |
    | 其他 Linux（x86-64） | `thunet-<version>-linux-x64.tar.gz` | 解压后运行 `./thunet`（可选 `./thunet shortcut` 生成桌面图标） |
    | 其他 Linux（arm64） | `thunet-<version>-linux-arm64.tar.gz` | 解压后运行 `./thunet`（可选 `./thunet shortcut` 生成桌面图标） |
    | Android 13+（arm64） | `thunet-<version>-arm64.apk` | 在手机上下载后点开安装（侧载，见 [Android](#android)） |
@@ -276,7 +278,7 @@ thunet completions <shell>   # 输出 bash/zsh/fish/elvish/powershell 补全脚�
 thunet selftest              # 注意：真正的测试向量在 `cargo test` 里
 ```
 
-Windows 上 MSI 把可执行文件放在 `C:\Program Files\THUnet\bin`，并把该目录追加到系统 `PATH`，所以安装之后新开的终端里可以直接用 `thunet`；`.deb` 装的是 `/usr/bin/thunet`。
+Windows 上 MSI 把可执行文件放在 `C:\Program Files\THUnet\bin`，并把该目录追加到系统 `PATH`，所以安装之后新开的终端里可以直接用 `thunet`；`.deb` 和 pacman 包装的是 `/usr/bin/thunet`。
 
 `thunet config` 向运行中的 core 要它的生效设置——门户主机、`ac_id`、账号、`has_password`、`remember_password`、`auto_connect`、`keep_online`——并打印保存其余字段的文件路径（`core.json`；`https`、`ip`、重连延迟没有界面也没有开关）。它完全不读窗口的文件。`--auto-connect on|off`、`--keep-online on|off`、`--remember-password on|off`（别名 `--remember-pwd`）是设置页那三个开关的 CLI 形式：它们发给 core —— core 才是执行这些设置、并且唯一有权写入它们的进程。`--remember-password off` 会删掉 core 保存的密文，和取消勾选*记住密码*完全一样，回答直接取自 core 的 `CredentialState`，所以服务必须在运行。
 
@@ -288,7 +290,7 @@ thunet completions zsh  > ~/.zfunc/_thunet        # 需配合 fpath=(~/.zfunc $f
 thunet completions fish > ~/.config/fish/completions/thunet.fish
 ```
 
-`.deb` 已经把 bash、zsh、fish 的补全装到 `/usr/share` 下，所以在 Debian/Ubuntu 上 `apt install` 之后无需任何配置即可生效。
+`.deb` 和 pacman 包已经把 bash、zsh、fish 的补全装到 `/usr/share` 下，所以在 Debian/Ubuntu 上 `apt install` 之后、在 Arch 上 `pacman -U` 之后都无需任何配置即可生效。
 
 窗口只是一个**前端**。网络会话住在 `thunet core` 里，两者通过本地套接字通信（Windows 上是命名管道）。窗口不会自己拉起 core：它来自开机自启、`thunet service start`，或者状态页的「启动」按钮。所以关掉窗口不会掉线，而且只有 core 这一半能在开机时起——Linux 是 systemd **系统**单元，Windows 是一个真正的 **服务**，都由设置页的「随系统启动」注册。两个平台上注册、启动和停止服务都需要管理员权限。
 
@@ -412,7 +414,7 @@ online
 
 ## 7. 安装、卸载、快捷方式
 
-**THUnet 的安装与卸载只由操作系统负责** —— Windows 上是 `.msi`，Debian/Ubuntu 上是 `.deb`。程序本身从不复制文件、不写卸载项；它唯一会注册的东西是自启（托盘的登录任务、core 的服务），而且只在你主动开启时才注册。没有"为我安装"按钮，也没有 `thunet install` 命令。这样每次安装只有一个所有者，不会出现两份注册信息争抢同一批文件。
+**THUnet 的安装与卸载只由操作系统负责** —— Windows 上是 `.msi`，Debian/Ubuntu 上是 `.deb`，Arch 上是 pacman 包。程序本身从不复制文件、不写卸载项；它唯一会注册的东西是自启（托盘的登录任务、core 的服务），而且只在你主动开启时才注册。没有"为我安装"按钮，也没有 `thunet install` 命令。这样每次安装只有一个所有者，不会出现两份注册信息争抢同一批文件。
 
 | 系统 | 安装后的可执行文件 | 注册信息（由安装包创建） |
 | --- | --- | --- |
@@ -437,7 +439,7 @@ MSI 是每机器安装（`Scope="perMachine"`），一次 UAC 换来的是：安
 
 第一次安装时，**交互式**安装（UILevel ≥ 4）会在事务结束后启动程序。启动走的是桌面外壳自己的 `ShellExecute`（WiX util 扩展的 `WixUnelevatedShellExec`），托盘拿到的是用户自己的令牌，而不是安装程序的提权令牌；早先让它去调用 `explorer.exe`，在部分机器上会弹出资源管理器窗口而不是启动程序。静默的第一次安装（`msiexec /qn`、winget）不会启动任何东西，因此不会抢占桌面。升级或重装不走这条路：被关掉的窗口会从记录里恢复（见下文），因此不会重复启动，原本没在运行窗口的机器也保持安静。
 
-`.deb` 通过 `prerm` / `postinst` 做同一件事。`prerm` 以 root 身份执行同一个退出命令，所以不涉及授权提示；每个机器模式窗口在收到机器级信号后，直接在**同一条连接**上应答（uid 由内核通过 `SO_PEERCRED` 报告），提权方把这些应答写到 `/run/thunet-quit-record`，随后停掉 core，并把「当时是否在跑」写进 `/run/thunet-core-was-running`。升级或重装时，`postinst` 只执行一条 `thunet --machine service-restore`：标记说它在跑就先把 core 拉起来，再读取窗口记录并通过用户自己的 systemd 管理器启动窗口（`systemd-run --user --machine=<用户>@.host … thunet --visible`/`--minimized`），这样图形会话的 `DISPLAY` / `WAYLAND_DISPLAY` 自然沿用，安装脚本不需要自己猜。没有登录的用户会被跳过，便携窗口从不记录。交互式安装和静默安装行为一致：core 原来在跑就恢复，窗口按退出前的状态恢复——原来隐藏的留在托盘，原来打开的重新显示。
+`.deb` 通过 `prerm` / `postinst` 做同一件事，pacman 包则通过 `.INSTALL` 脚本的 `pre_upgrade` / `post_upgrade`。`prerm` 以 root 身份执行同一个退出命令，所以不涉及授权提示；每个机器模式窗口在收到机器级信号后，直接在**同一条连接**上应答（uid 由内核通过 `SO_PEERCRED` 报告），提权方把这些应答写到 `/run/thunet-quit-record`，随后停掉 core，并把「当时是否在跑」写进 `/run/thunet-core-was-running`。升级或重装时，`postinst` 只执行一条 `thunet --machine service-restore`：标记说它在跑就先把 core 拉起来，再读取窗口记录并通过用户自己的 systemd 管理器启动窗口（`systemd-run --user --machine=<用户>@.host … thunet --visible`/`--minimized`），这样图形会话的 `DISPLAY` / `WAYLAND_DISPLAY` 自然沿用，安装脚本不需要自己猜。没有登录的用户会被跳过，便携窗口从不记录。交互式安装和静默安装行为一致：core 原来在跑就恢复，窗口按退出前的状态恢复——原来隐藏的留在托盘，原来打开的重新显示。
 
 开机自启的注册按平台分工，但规则一致：**装包不会注册任何会自动运行的东西**。Linux 包安装系统单元但保持未启用；Windows 上服务在应用创建之前根本不存在。core 在第一次选择服务档位或第一次点 **启动** 时才注册（需要管理员），托盘条目始终是每用户的。升级会沿用之前的状态，判据是「当时是否在跑」：机器级退出会停 core 并把状态记下来，恢复窗口的同一个 `service-restore` 只在这种情况下重新拉起它。这里不看开机自启：用户手动启动过的 `demand` 服务 / 未启用的 systemd 单元也会恢复，而开了自启但被用户停掉的则保持停止。状态都直接从系统读回来，不写进 `config.json`。条目有两个（托盘、后台服务），模式有三档：
 
@@ -470,7 +472,7 @@ Linux 上服务由安装包提供，`thunet service start|stop|status` 立刻可
 
 剩下的唯一自助操作就是桌面快捷方式：设置页的 **创建桌面快捷方式**，或 `thunet shortcut`，它会为当前运行的可执行文件在桌面生成启动器（Linux 上还会把 `.desktop` 标记为可信，以便 GNOME 直接启动）。
 
-卸载：Windows 上 *设置 → 应用 → THUnet → 卸载*，Debian/Ubuntu 上 `sudo apt remove thunet`。`%APPDATA%\thunet` 里的窗口偏好会保留；整机状态（`%ProgramData%\thunet`，含 `credential.bin`、`key.bin`）会在真正的卸载时删除，升级/重装则保留。Windows 上卸载不需要提前准备：安装包会结束托盘与 core 服务、删掉注册（服务和本用户的 `thunet-tray-<用户>` 登录任务），并移除 `PATH` 条目。`.deb` 的 `prerm` 会执行同一个 `thunet --machine quit --all-sessions`，所以即使 core 已经停掉，窗口也会在文件被替换前退出；便携窗口不受影响，它属于某个状态目录，而不是整机服务。
+卸载：Windows 上 *设置 → 应用 → THUnet → 卸载*，Debian/Ubuntu 上 `sudo apt remove thunet`，Arch 上 `sudo pacman -R thunet`。`%APPDATA%\thunet` 里的窗口偏好会保留；整机状态（`%ProgramData%\thunet`，含 `credential.bin`、`key.bin`）会在真正的卸载时删除，升级/重装则保留。Windows 上卸载不需要提前准备：安装包会结束托盘与 core 服务、删掉注册（服务和本用户的 `thunet-tray-<用户>` 登录任务），并移除 `PATH` 条目。`.deb` 的 `prerm` 会执行同一个 `thunet --machine quit --all-sessions`，pacman 包则从 `pre_remove` 执行，所以即使 core 已经停掉，窗口也会在文件被替换前退出；便携窗口不受影响，它属于某个状态目录，而不是整机服务。
 
 ## 8. 用 winget 安装
 
@@ -559,9 +561,10 @@ pixi run -e package msi-debug  # Windows: thunet-<version>-x64-debug.msi（debug
 pixi run -e package deb        # Debian/Ubuntu: thunet_<version>-1_amd64.deb
 pixi run -e package deb-debug  # Debian/Ubuntu: thunet_<version>-1debug_amd64.deb（debug 二进制，快）
 pixi run -e package tarball    # 任意 Linux: thunet-<version>-linux-x64.tar.gz
+pixi run -e package pacman     # Arch Linux: thunet-<version>-1-x86_64.pkg.tar.zst
 ```
 
-`.deb` 和 tarball 都跟随本机架构：在 arm64 机器上同样命令产出 `thunet_<version>-1_arm64.deb`（以及 `-1debug_arm64`）和 `thunet-<version>-linux-arm64.tar.gz`，前者由 `cargo-deb` 按目标架构命名，后者由脚本按 `uname -m` 命名。`linux-aarch64` 是已声明的平台，GTK 栈和打包工具原生解析；CI 用对应架构的原生 runner（`ubuntu-22.04` 与 `ubuntu-22.04-arm`）构建，两种 `.deb` 和两种 tarball 都会发布。
+`.deb`、tarball 和 pacman 包都跟随本机架构：在 arm64 机器上同样命令产出 `thunet_<version>-1_arm64.deb`（以及 `-1debug_arm64`）、`thunet-<version>-linux-arm64.tar.gz` 和 `thunet-<version>-1-aarch64.pkg.tar.zst`，前者由 `cargo-deb` 按目标架构命名，后两者由脚本按 `uname -m` 命名。`linux-aarch64` 是已声明的平台，GTK 栈和打包工具原生解析；CI 用对应架构的原生 runner（`ubuntu-22.04` 与 `ubuntu-22.04-arm`）构建，两种 `.deb`、两种 tarball 和两种 pacman 包都会发布。
 
 相关文件：
 
@@ -570,17 +573,19 @@ pixi run -e package tarball    # 任意 Linux: thunet-<version>-linux-x64.tar.gz
 | `packaging/thunet.wxs` | 每机器 MSI 的 WiX v5 源码 |
 | `scripts/build_msi.ps1` | 读取版本并驱动 `wix build` |
 | `scripts/build_tarball.sh` | 读取版本并打包 tarball |
+| `scripts/build_pacman.sh` | 读取版本并用 tar + zstd 打包 pacman 包（不需要 makepkg） |
+| `packaging/arch/install` | pacman 包的 `.INSTALL` 脚本：升级退出/恢复与卸载清理 |
 | `Cargo.toml` → `[package.metadata.deb]` | Debian control 字段和文件列表 |
 | `build.rs` | 把 `assets/thunet.ico`（以及版本信息块）嵌入 exe |
 | `assets/thunet.ico`、`assets/thunet.svg` | 安装包和快捷方式使用的图标 |
-| `assets/thunet.desktop` | `.deb` 安装的启动器条目 |
-| `assets/completions/` | `.deb` 安装的 bash/zsh/fish 补全脚本；单元测试保证它们与 CLI 定义同步 |
+| `assets/thunet.desktop` | `.deb` 和 pacman 包装的启动器条目 |
+| `assets/completions/` | `.deb` 和 pacman 包装的 bash/zsh/fish 补全脚本；单元测试保证它们与 CLI 定义同步 |
 | `scripts/make_icon.py` | 重新生成图标资源（`pixi run -e tools python scripts/make_icon.py`） |
 | `scripts/prepare_eframe.py` | 把 `patches/eframe-0.37.0-hidden-visibility.patch` 应用到 `local/eframe`（`pixi run -e dev prepare-eframe`） |
 
 注意事项：
 
-- **版本号只有一个来源：`Cargo.toml`。** 打包脚本读取它并向下传递（`wix build -d Version=…`、`cargo deb`、tarball 文件名），所以升级版本号时不需要手改别处。临时构建可以覆盖：`pwsh -File scripts/build_msi.ps1 -Version 0.2.0` 或 `bash scripts/build_tarball.sh 0.2.0`。
+- **版本号只有一个来源：`Cargo.toml`。** 打包脚本读取它并向下传递（`wix build -d Version=…`、`cargo deb`、tarball 和 pacman 文件名），所以升级版本号时不需要手改别处。临时构建可以覆盖：`pwsh -File scripts/build_msi.ps1 -Version 0.2.0`、`bash scripts/build_tarball.sh 0.2.0` 或 `bash scripts/build_pacman.sh 0.2.0`。
 - **`msi-debug` 打包的是 `target/debug/thunet.exe`**（`build_msi.ps1 -BinPath … -Suffix -debug`），跳过 release 的 LTO，本地迭代因此快得多。它的产品标识和安装位置与正式包相同，所以安装它会替换掉已安装的版本；设置页面的构建标记会显示 `Debug`，避免混淆。
 - **`deb-debug` 打包的是同一个 `.deb` 的 debug 版本。** cargo-deb 不接受内置的 `dev` profile，所以用 `pkgdebug` profile 构建（产物在 `target/pkgdebug/`，保留 debug 断言和符号，`--no-strip`）；`1debug` 版本后缀体现在文件名里并排在正式包之后，设置页面的构建标记会显示 `Debug`。
 - `dotnet` 和 WiX 安装在 `.pixi/` 里 —— 不会加到你的全局 .NET 工具列表，也不需要管理员权限。
@@ -610,7 +615,7 @@ pixi run -e package tarball    # 任意 Linux: thunet-<version>-linux-x64.tar.gz
 - 保存的密码用**随机生成的每安装密钥**（`key.bin`）加密，密钥和 `credential.bin` 都放在只有服务账号和管理员可读的目录里：其他用户读不到、也复制不到，控制通道也没有读回命令。管理员/root 能读密钥或 dump core 内存；没有 TPM 绑定的整盘镜像也能解密。第 13 节给出威胁模型和 ACL 要求。
 - **“登录前联网”不再依赖某个用户的家目录。** core 的状态在 `%ProgramData%\thunet` / `/var/lib/thunet`，由安装器或 systemd 的 `StateDirectory=` 在 core 启动前创建。加密家目录与整机服务无关。
 - 客户端信任门户的 TLS 证书；`--http` 只用于调试。
-- Linux 上 core 是一个 **systemd** 单元（`DynamicUser=`、`StateDirectory=`、`Restart=always`），所以需要运行中的 systemd。`.deb` 不声明 `systemd` 依赖：那会与 sysvinit 发行版冲突，而且包依赖表达不了「systemd **正在运行**」（WSL 和容器里包装着但守护进程没跑）。没有 systemd 时只有便携 `thunet core` 可用，服务档位与状态页的 *启动* 按钮会报失败。
+- Linux 上 core 是一个 **systemd** 单元（`DynamicUser=`、`StateDirectory=`、`Restart=always`），所以需要运行中的 systemd。`.deb` 和 pacman 包都不声明 `systemd` 依赖：那会与 sysvinit 发行版冲突，而且包依赖表达不了「systemd **正在运行**」（WSL 和容器里包装着但守护进程没跑）。没有 systemd 时只有便携 `thunet core` 可用，服务档位与状态页的 *启动* 按钮会报失败。
 - Windows 上 core 以 **服务**（虚拟账号 `NT SERVICE\thunet`）运行，因为只有服务能比登录更早启动。它读 `%ProgramData%\thunet`（路径通过 `--state-dir` 传进去），控制管道是整机范围的：交互用户可以读状态、驱动会话，但启动/停止和注册服务只允许管理员。
 - 单实例保护在各平台都会把已有窗口叫回来：Windows 上通过会话内的命名事件，Linux/macOS 上第二次启动会留下一个标记文件，由正在运行的实例自己轮询并显示窗口。
 - 升级后用新版本重启服务（`systemctl restart thunet`）时，仍在跑旧构建的窗口会比较两边的构建时间戳，自动重启到磁盘上的新二进制；版本/构建相同、或自己那份文件根本没被替换时，窗口保持不动。
