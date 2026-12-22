@@ -138,7 +138,7 @@ jobs:
   # `patchelf` strips the absolute rpath conda's linker injects into the
   # binary (otherwise it would point at this runner and break user installs).
   linux-packages:
-    name: deb, tarball, pacman (${{ matrix.arch }})
+    name: deb, tarball, pacman, rpm (${{ matrix.arch }})
     strategy:
       fail-fast: false
       matrix:
@@ -150,11 +150,11 @@ jobs:
           - runner: ubuntu-22.04
             arch: amd64
             tarball_arch: x64
-            pacman_arch: x86_64
+            linux_arch: x86_64
           - runner: ubuntu-22.04-arm
             arch: arm64
             tarball_arch: arm64
-            pacman_arch: aarch64
+            linux_arch: aarch64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -204,13 +204,15 @@ jobs:
           frozen: true
           cache: true
 
-      # All three tasks depend on `release` (cargo build --release + patchelf
-      # --remove-rpath); `deb` additionally builds cargo-deb into the env.
-      - name: Build deb, tarball and pacman
+      # All four tasks depend on `release` (cargo build --release + patchelf
+      # --remove-rpath); `deb` and `rpm` additionally build their cargo
+      # subcommand into the env.
+      - name: Build deb, tarball, pacman and rpm
         run: |
           pixi run -e package deb
           pixi run -e package tarball
           pixi run -e package pacman
+          pixi run -e package rpm
 
       - name: Verify artifacts
         env:
@@ -219,14 +221,16 @@ jobs:
           set -euo pipefail
           deb="dist/thunet_${VERSION}-1_${{ matrix.arch }}.deb"
           tarball="dist/thunet-${VERSION}-linux-${{ matrix.tarball_arch }}.tar.gz"
-          pacman="dist/thunet-${VERSION}-1-${{ matrix.pacman_arch }}.pkg.tar.zst"
-          test -f "$deb" && test -f "$tarball" && test -f "$pacman" || { ls -l dist; exit 1; }
+          pacman="dist/thunet-${VERSION}-1-${{ matrix.linux_arch }}.pkg.tar.zst"
+          rpm="dist/thunet-${VERSION}-1.${{ matrix.linux_arch }}.rpm"
+          test -s "$deb" && test -s "$tarball" && test -s "$pacman" && test -s "$rpm" || { ls -l dist; exit 1; }
           dpkg-deb -I "$deb"
           tar -tzf "$tarball"
           # zstd comes from the pixi environment, not the runner image, and the
           # shell runs it rather than tar (see scripts/build_pacman.sh).
           pixi run -e package zstd -dc "$pacman" | tar -xOf - .PKGINFO | grep -q '^pkgname = thunet$'
           pixi run -e package zstd -dc "$pacman" | tar -tf -
+          file "$rpm" | grep -q RPM
           if readelf -d target/release/thunet | grep -qE 'RPATH|RUNPATH'; then
             echo "rpath was not stripped" >&2
             exit 1
@@ -243,7 +247,8 @@ jobs:
           set -euo pipefail
           mv "dist/thunet_${VERSION}-1_${{ matrix.arch }}.deb" "dist/thunet_${VERSION}-1${SUFFIX}_${{ matrix.arch }}.deb"
           mv "dist/thunet-${VERSION}-linux-${{ matrix.tarball_arch }}.tar.gz" "dist/thunet-${VERSION}${SUFFIX}-linux-${{ matrix.tarball_arch }}.tar.gz"
-          mv "dist/thunet-${VERSION}-1-${{ matrix.pacman_arch }}.pkg.tar.zst" "dist/thunet-${VERSION}-1${SUFFIX}-${{ matrix.pacman_arch }}.pkg.tar.zst"
+          mv "dist/thunet-${VERSION}-1-${{ matrix.linux_arch }}.pkg.tar.zst" "dist/thunet-${VERSION}-1${SUFFIX}-${{ matrix.linux_arch }}.pkg.tar.zst"
+          mv "dist/thunet-${VERSION}-1.${{ matrix.linux_arch }}.rpm" "dist/thunet-${VERSION}-1${SUFFIX}.${{ matrix.linux_arch }}.rpm"
 
       # Appends to the release the Windows job creates (or creates it when this
       # job gets there first). No generate_release_notes here: the release body
@@ -257,7 +262,8 @@ jobs:
           files: |
             dist/thunet_*_${{ matrix.arch }}.deb
             dist/thunet-*-linux-${{ matrix.tarball_arch }}.tar.gz
-            dist/thunet-*-${{ matrix.pacman_arch }}.pkg.tar.zst
+            dist/thunet-*-${{ matrix.linux_arch }}.pkg.tar.zst
+            dist/thunet-*.${{ matrix.linux_arch }}.rpm
 
   # ------------------------------------------------------------------ Android
   # The APK is published **unsigned**: the signing key is a keystore kept outside

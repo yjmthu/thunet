@@ -28,6 +28,7 @@ crash.log
 *.msi
 *.deb
 *.pkg.tar.zst
+*.rpm
 *.tar.gz
 
 # editor / OS droppings

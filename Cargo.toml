@@ -201,3 +201,79 @@ assets = [
   ["assets/completions/_thunet", "usr/share/zsh/vendor-completions/_thunet", "644"],
   ["assets/completions/thunet.fish", "usr/share/fish/vendor_completions.d/thunet.fish", "644"],
 ]
+
+# `cargo generate-rpm` (pixi run -e package rpm). The binary, launcher entry,
+# icon and completions are installed system-wide; user settings and autostart
+# stay per user. Requires use Fedora package names and auto-req is disabled:
+# libappindicator is dlopen()ed and pkexec is spawned at runtime, so `ldd`
+# cannot see either, and the remaining dependency list mirrors the .deb.
+[package.metadata.generate-rpm]
+release = "1"
+auto-req = "no"
+pre_install_script = "packaging/rpm/pre_install.sh"
+post_install_script = "packaging/rpm/post_install.sh"
+pre_uninstall_script = "packaging/rpm/pre_uninstall.sh"
+post_uninstall_script = "packaging/rpm/post_uninstall.sh"
+
+[[package.metadata.generate-rpm.assets]]
+source = "target/release/thunet"
+dest = "/usr/bin/thunet"
+mode = "755"
+
+[[package.metadata.generate-rpm.assets]]
+source = "assets/thunet.service"
+dest = "/usr/lib/systemd/system/thunet.service"
+mode = "644"
+
+[[package.metadata.generate-rpm.assets]]
+source = "assets/thunet.desktop"
+dest = "/usr/share/applications/thunet.desktop"
+mode = "644"
+
+[[package.metadata.generate-rpm.assets]]
+source = "assets/thunet.svg"
+dest = "/usr/share/icons/hicolor/scalable/apps/thunet.svg"
+mode = "644"
+
+[[package.metadata.generate-rpm.assets]]
+source = "README.md"
+dest = "/usr/share/doc/thunet/README.md"
+mode = "644"
+
+[[package.metadata.generate-rpm.assets]]
+source = "LICENSE"
+dest = "/usr/share/licenses/thunet/LICENSE"
+mode = "644"
+
+# Checked in under `assets/` and kept in sync by a unit test, so the package
+# builds on its own; regenerate with `cargo run -- completions <shell>`.
+[[package.metadata.generate-rpm.assets]]
+source = "assets/completions/thunet.bash"
+dest = "/usr/share/bash-completion/completions/thunet"
+mode = "644"
+
+[[package.metadata.generate-rpm.assets]]
+source = "assets/completions/_thunet"
+dest = "/usr/share/zsh/site-functions/_thunet"
+mode = "644"
+
+[[package.metadata.generate-rpm.assets]]
+source = "assets/completions/thunet.fish"
+dest = "/usr/share/fish/vendor_completions.d/thunet.fish"
+mode = "644"
+
+[package.metadata.generate-rpm.requires]
+glibc = "*"
+libgcc = "*"
+gtk3 = "*"
+fontconfig = "*"
+wayland = "*"
+libxkbcommon = "*"
+libX11 = "*"
+libXcursor = "*"
+libXi = "*"
+libXrandr = "*"
+libglvnd-glx = "*"
+libglvnd-egl = "*"
+libayatana-appindicator-gtk3 = "*"
+polkit = "*"

@@ -50,6 +50,8 @@ One executable, no runtime dependencies, no console window; runs on Windows, Lin
    | Debian / Ubuntu (arm64) | `thunet_<version>-1_arm64.deb` | `sudo apt install ./thunet_<version>-1_arm64.deb` |
    | Arch Linux (x86-64) | `thunet-<version>-1-x86_64.pkg.tar.zst` | `sudo pacman -U ./thunet-<version>-1-x86_64.pkg.tar.zst` |
    | Arch Linux (aarch64) | `thunet-<version>-1-aarch64.pkg.tar.zst` | `sudo pacman -U ./thunet-<version>-1-aarch64.pkg.tar.zst` |
+   | Fedora (x86-64) | `thunet-<version>-1.x86_64.rpm` | `sudo dnf install ./thunet-<version>-1.x86_64.rpm` |
+   | Fedora (aarch64) | `thunet-<version>-1.aarch64.rpm` | `sudo dnf install ./thunet-<version>-1.aarch64.rpm` |
    | other Linux (x86-64) | `thunet-<version>-linux-x64.tar.gz` | unpack and run `./thunet` (optionally `./thunet shortcut` for a desktop launcher) |
    | other Linux (arm64) | `thunet-<version>-linux-arm64.tar.gz` | unpack and run `./thunet` (optionally `./thunet shortcut` for a desktop launcher) |
    | Android 13+ (arm64) | `thunet-<version>-arm64.apk` | download it on the phone and tap it (sideloading; see [Android](#android)) |
@@ -286,7 +288,7 @@ thunet completions <shell>   # print a bash/zsh/fish/elvish/powershell completio
 thunet selftest              # note: the real test vectors live in `cargo test`
 ```
 
-On Windows the MSI puts the executable in `C:\Program Files\THUnet\bin` and appends that directory to the system `PATH`, so `thunet` works in any shell started after the install; the `.deb` and the pacman package install it as `/usr/bin/thunet`.
+On Windows the MSI puts the executable in `C:\Program Files\THUnet\bin` and appends that directory to the system `PATH`, so `thunet` works in any shell started after the install; the `.deb`, the pacman package and the RPM package install it as `/usr/bin/thunet`.
 
 `thunet config` asks the running core for its effective settings — the portal host, `ac_id`, the account, `has_password`, `remember_password`, `auto_connect` and `keep_online` — and prints the path of the file that holds the rest (`core.json`; `https`, `ip` and the reconnect delay have no UI or switch). It does not read the window's file at all. `--auto-connect on|off`, `--keep-online on|off` and `--remember-password on|off` (alias `--remember-pwd`) are the CLI form of the three switches on the Settings page: they go to the core, which is the process that acts on them and the only one that may write them down. `--remember-password off` deletes the sealed copy the core holds, exactly like unticking *Remember password*, and the answer is the core's own `CredentialState`, so the service has to be running.
 
@@ -298,7 +300,7 @@ thunet completions zsh  > ~/.zfunc/_thunet        # with: fpath=(~/.zfunc $fpath
 thunet completions fish > ~/.config/fish/completions/thunet.fish
 ```
 
-The `.deb` and the pacman package already install bash, zsh and fish completions under `/usr/share`, so they work right after `apt install` on Debian/Ubuntu and right after `pacman -U` on Arch with nothing to set up.
+The `.deb`, the pacman package and the RPM package already install bash, zsh and fish completions under `/usr/share`, so they work right after `apt install` on Debian/Ubuntu, `pacman -U` on Arch and `dnf install` on Fedora with nothing to set up.
 
 The window is only a *frontend*. The network session lives in `thunet core`, which the window talks to over a machine-wide local socket (a named pipe on Windows, an abstract Unix socket on Linux). The window never starts that process on its own: it comes from autostart, `thunet service start`, or the *Start* button on the status page. Closing the window therefore keeps you online, and the core is the half that can start at boot — a systemd **system** unit on Linux, a **Windows service** on Windows, both registered by the *Start with the system* setting. Registering, starting and stopping the service needs administrator rights on both platforms.
 
@@ -424,7 +426,7 @@ Deleting `config.json` resets the window's settings; deleting `core.json` resets
 
 ## 7. Installing, uninstalling, shortcuts
 
-**THUnet is installed and removed by the operating system only** — the `.msi` on Windows, the `.deb` on Debian/Ubuntu, the pacman package on Arch. The application itself never copies files or writes uninstall entries; the one thing it does register is autostart (a logon task for the tray, a service for the core), and only when you ask for it. There is no "install for me" button and no `thunet install` command. That keeps one owner per installation and avoids the two registrations fighting over the same files.
+**THUnet is installed and removed by the operating system only** — the `.msi` on Windows, the `.deb` on Debian/Ubuntu, the pacman package on Arch, the RPM package on Fedora. The application itself never copies files or writes uninstall entries; the one thing it does register is autostart (a logon task for the tray, a service for the core), and only when you ask for it. There is no "install for me" button and no `thunet install` command. That keeps one owner per installation and avoids the two registrations fighting over the same files.
 
 | OS | Installed executable | Registration (created by the package) |
 | --- | --- | --- |
@@ -449,7 +451,7 @@ Uninstalling while THUnet is running is safe: the MSI asks every window to quit 
 
 On a first install, an interactive install (UILevel ≥ 4) starts the app once the transaction is finished. It does so through the desktop shell's own `ShellExecute` (the WiX util extension's `WixUnelevatedShellExec`), which runs the tray with the user's own token instead of inheriting the installer's elevation — asking `explorer.exe` to do it opened a folder window instead of the app on some machines. A silent first install (`msiexec /qn`, winget) starts nothing, so it never hijacks a desktop. An upgrade or a reinstall does not take this path: the windows it closed are restored from the record instead (below), so the app is not started twice and a machine where it was not running stays quiet.
 
-The `.deb` does the same through `prerm` and `postinst`, and the pacman package through its `.INSTALL` scriptlet (`pre_upgrade` / `post_upgrade`). `prerm` runs the same quit command as root, so no prompt is involved; every machine-mode window answers the machine-wide signal on the same connection (the kernel reports its uid), and the elevated quit writes those answers to `/run/thunet-quit-record` and then stops the core, recording whether it was running in `/run/thunet-core-was-running`. On an upgrade or a reinstall, `postinst` runs `thunet --machine service-restore`: that one command starts the core again when the marker says it was running, then reads the window record and starts each window through the user's own systemd manager (`systemd-run --user --machine=<user>@.host … thunet --visible`/`--minimized`), which inherits the graphical session's `DISPLAY`/`WAYLAND_DISPLAY` without the installer having to guess them. A user who is not logged in is skipped, and portable windows are never recorded. Interactive and silent installs behave the same: the core comes back if it was up, and each window comes back in the state it was in — hidden ones in the tray, open ones on screen.
+The `.deb` does the same through `prerm` and `postinst`, the pacman package through its `.INSTALL` scriptlet (`pre_upgrade` / `post_upgrade`), and the RPM package through `%pre` / `%post`. `prerm` runs the same quit command as root, so no prompt is involved; every machine-mode window answers the machine-wide signal on the same connection (the kernel reports its uid), and the elevated quit writes those answers to `/run/thunet-quit-record` and then stops the core, recording whether it was running in `/run/thunet-core-was-running`. On an upgrade or a reinstall, `postinst` runs `thunet --machine service-restore`: that one command starts the core again when the marker says it was running, then reads the window record and starts each window through the user's own systemd manager (`systemd-run --user --machine=<user>@.host … thunet --visible`/`--minimized`), which inherits the graphical session's `DISPLAY`/`WAYLAND_DISPLAY` without the installer having to guess them. A user who is not logged in is skipped, and portable windows are never recorded. Interactive and silent installs behave the same: the core comes back if it was up, and each window comes back in the state it was in — hidden ones in the tray, open ones on screen.
 
 Autostart registration is split by platform, but the rule is the same on both: **installing the package registers nothing that runs**. The Linux package ships the system unit and leaves it disabled; on Windows the service does not even exist until the app creates it. The core is registered the first time you pick a service mode or click **Start** (administrator), and the tray entry is per user. An upgrade keeps the previous state, and the running state is what decides: the machine-wide quit stops the core and writes down whether it was running, and the same `service-restore` that puts the windows back starts it again only then. Autostart is not consulted, so a `demand` service or a disabled unit that the user started by hand comes back too, and a service set to start at boot that the user stopped stays stopped. The state is read back from the OS instead of stored in `config.json`. There are two entries (tray and background service) and three modes:
 
@@ -482,7 +484,7 @@ On Linux the unit is written on first start even with autostart off, so `thunet 
 
 The only self-service action left is the desktop shortcut: **Create desktop shortcut** on the Settings page, or `thunet shortcut`, which puts a launcher for the running executable on your desktop (on Linux it also marks the `.desktop` file as trusted so GNOME will launch it).
 
-To remove THUnet: *Settings → Apps → THUnet → Uninstall* on Windows, `sudo apt remove thunet` on Debian/Ubuntu, or `sudo pacman -R thunet` on Arch. Your settings in `%APPDATA%\thunet` are left alone; delete that directory if you want a clean slate. Uninstalling needs no preparation on Windows: the package stops the tray and the core service, deletes both registrations (the service and the `thunet-tray-<user>` logon task) and removes the `PATH` entry. The `.deb` runs the same `thunet --machine quit --all-sessions` from `prerm`, and the pacman package from `pre_remove`, so windows end before the files are replaced even when the core is already stopped; a portable window is left running, because it belongs to a state directory rather than to the machine service. Turning *Start with the system* off first is harmless but not required.
+To remove THUnet: *Settings → Apps → THUnet → Uninstall* on Windows, `sudo apt remove thunet` on Debian/Ubuntu, `sudo pacman -R thunet` on Arch, or `sudo dnf remove thunet` on Fedora. Your settings in `%APPDATA%\thunet` are left alone; delete that directory if you want a clean slate. Uninstalling needs no preparation on Windows: the package stops the tray and the core service, deletes both registrations (the service and the `thunet-tray-<user>` logon task) and removes the `PATH` entry. The `.deb` runs the same `thunet --machine quit --all-sessions` from `prerm`, the pacman package from `pre_remove`, and the RPM package from `%preun`, so windows end before the files are replaced even when the core is already stopped; a portable window is left running, because it belongs to a state directory rather than to the machine service. Turning *Start with the system* off first is harmless but not required.
 
 ## 8. Installing with winget
 
@@ -572,9 +574,10 @@ pixi run -e package deb        # Debian/Ubuntu: thunet_<version>-1_amd64.deb
 pixi run -e package deb-debug  # Debian/Ubuntu: thunet_<version>-1debug_amd64.deb (debug binary, fast)
 pixi run -e package tarball    # any Linux: thunet-<version>-linux-x64.tar.gz
 pixi run -e package pacman     # Arch Linux: thunet-<version>-1-x86_64.pkg.tar.zst
+pixi run -e package rpm        # Fedora: thunet-<version>-1.x86_64.rpm
 ```
 
-The `.deb`, the tarball and the pacman package follow the machine: on an arm64 host the same commands produce `thunet_<version>-1_arm64.deb` (and `-1debug_arm64`), `thunet-<version>-linux-arm64.tar.gz` and `thunet-<version>-1-aarch64.pkg.tar.zst`, because `cargo-deb` takes the architecture from the target and the two scripts from `uname -m`. `linux-aarch64` is a declared platform, so the GTK stack and the packaging tools resolve natively there; CI builds both architectures on matching native runners (`ubuntu-22.04` and `ubuntu-22.04-arm`) and publishes both `.deb` files, both tarballs and both pacman packages.
+The `.deb`, the tarball, the pacman package and the RPM package follow the machine: on an arm64 host the same commands produce `thunet_<version>-1_arm64.deb` (and `-1debug_arm64`), `thunet-<version>-linux-arm64.tar.gz`, `thunet-<version>-1-aarch64.pkg.tar.zst` and `thunet-<version>-1.aarch64.rpm`, because `cargo-deb` takes the architecture from the target and the scripts from `uname -m`. `linux-aarch64` is a declared platform, so the GTK stack and the packaging tools resolve natively there; CI builds both architectures on matching native runners (`ubuntu-22.04` and `ubuntu-22.04-arm`) and publishes both `.deb` files, both tarballs, both pacman packages and both RPM packages.
 
 Sources:
 
@@ -585,18 +588,21 @@ Sources:
 | `scripts/build_tarball.sh` | Reads the version and packs the tarball |
 | `scripts/build_pacman.sh` | Reads the version and packs the pacman package with tar + zstd (no makepkg needed) |
 | `packaging/arch/install` | The pacman package's `.INSTALL` scriptlet: upgrade quit/restore and removal cleanup |
+| `scripts/build_rpm.sh` | Reads the version and drives `cargo generate-rpm` (no rpmbuild needed) |
+| `packaging/rpm/` | The RPM `%pre` / `%post` / `%preun` / `%postun` scriptlets: upgrade quit/restore and removal cleanup |
 | `Cargo.toml` → `[package.metadata.deb]` | Debian control fields and file list |
+| `Cargo.toml` → `[package.metadata.generate-rpm]` | RPM file list, Fedora Requires and scriptlet paths |
 | `build.rs` | Embeds `assets/thunet.ico` (and the version block) into the exe |
 | `assets/thunet.ico`, `assets/thunet.svg` | Icons used by the packages and shortcuts |
-| `assets/thunet.desktop` | Launcher entry installed by the `.deb` and the pacman package |
-| `assets/completions/` | bash/zsh/fish completion scripts installed by the `.deb` and the pacman package; a unit test keeps them in sync with the CLI |
+| `assets/thunet.desktop` | Launcher entry installed by the `.deb`, pacman and RPM packages |
+| `assets/completions/` | bash/zsh/fish completion scripts installed by the `.deb`, pacman and RPM packages; a unit test keeps them in sync with the CLI |
 | `scripts/make_icon.py` | Regenerates the icon assets for Windows, Linux and Android (`pixi run -e tools python scripts/make_icon.py`) |
 | `scripts/prepare_eframe.py` | Applies `patches/eframe-0.37.0-hidden-visibility.patch` to `local/eframe` (`pixi run -e dev prepare-eframe`) |
 | `scripts/android_build.sh` | Builds the Rust core into `android/app/src/main/jniLibs` (called by Gradle and by `pixi run -e android apk-debug`) |
 
 Notes:
 
-- **The version has one source of truth: `Cargo.toml`.** The packaging scripts read it and pass it on (`wix build -d Version=…`, `cargo deb`, the tarball and pacman names), so nothing has to be edited by hand when bumping. An ad-hoc build can override it: `pwsh -File scripts/build_msi.ps1 -Version 0.2.0`, `bash scripts/build_tarball.sh 0.2.0` or `bash scripts/build_pacman.sh 0.2.0`.
+- **The version has one source of truth: `Cargo.toml`.** The packaging scripts read it and pass it on (`wix build -d Version=…`, `cargo deb`, the tarball, pacman and RPM names), so nothing has to be edited by hand when bumping. An ad-hoc build can override it: `pwsh -File scripts/build_msi.ps1 -Version 0.2.0`, `bash scripts/build_tarball.sh 0.2.0`, `bash scripts/build_pacman.sh 0.2.0` or `bash scripts/build_rpm.sh 0.2.0`.
 - **`msi-debug` packages `target/debug/thunet.exe`** (`build_msi.ps1 -BinPath … -Suffix -debug`) and skips the release profile's LTO, which is what makes the local loop slow. The resulting installer has the same product identity and install location as the release one, so installing it replaces whatever is installed; the settings footer shows `Debug` to make that obvious.
 - **`deb-debug` packages a debug build of the same `.deb`.** cargo-deb refuses the built-in `dev` profile, so the build uses the `pkgdebug` profile (`target/pkgdebug/`, debug assertions and symbols kept, `--no-strip`); the `1debug` revision names the file and sorts above the release package, and the settings footer shows `Debug`.
 - `dotnet` and WiX are installed inside `.pixi/` — nothing is added to your global .NET tool list and no admin rights are needed.
@@ -673,7 +679,7 @@ Notes:
 - The saved password is sealed with a **random per-install key** (`key.bin`), and both it and `credential.bin` live in a directory only the service account and administrators can read: other users cannot read or copy it, and the control channel has no read-back command. An administrator/root can read the key or dump the core's memory, and a full-disk image without TPM binding can be decrypted. Section 13 explains the threat model and the ACL requirements.
 - **“Connected before login” no longer depends on a user's home directory.** The core's state is in `%ProgramData%\thunet` / `/var/lib/thunet`, created by the installer or by systemd's `StateDirectory=` before the core starts. An encrypted home directory is irrelevant to the machine-wide service.
 - The client trusts the portal's TLS certificate; `--http` exists for debugging only.
-- On Linux the core is a **systemd** unit (`DynamicUser=`, `StateDirectory=`, `Restart=always`), so a running systemd is a requirement. Neither the `.deb` nor the pacman package depends on the `systemd` package: that would conflict with sysvinit distributions, and a package dependency cannot express "systemd is *running*" (WSL and containers have the package without the daemon). Without systemd only a portable `thunet core` works, and the service modes plus the status page's *Start* report a failure.
+- On Linux the core is a **systemd** unit (`DynamicUser=`, `StateDirectory=`, `Restart=always`), so a running systemd is a requirement. None of the `.deb`, the pacman package or the RPM package depends on the `systemd` package: that would conflict with sysvinit distributions, and a package dependency cannot express "systemd is *running*" (WSL and containers have the package without the daemon). Without systemd only a portable `thunet core` works, and the service modes plus the status page's *Start* report a failure.
 - On Windows the core runs as a **service** under the virtual account `NT SERVICE\thunet`, because only a service can start before a login. It reads `%ProgramData%\thunet` (the path travels as `--state-dir`), and its control pipe is machine-wide: interactive users may read state and drive the session, while start/stop and registration stay administrator-only.
 - The single-instance guard brings the existing window back on every platform: Windows rings a session-local event, and on Linux/macOS the second launch leaves a marker file that the running instance polls, so the window is raised from inside the process that owns it.
 - After an upgrade plus a service restart (`systemctl restart thunet`), a window still running the old build compares the two build stamps and relaunches itself on the new binary. A restart with the same build, or a copy whose own file was not replaced, leaves the window untouched.

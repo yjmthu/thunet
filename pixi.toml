@@ -97,6 +97,8 @@ zed-settings = "python scripts/vscode_settings.py"
 #                                  (linux-arm64.tar.gz on linux-aarch64)
 # `pixi run -e package pacman` -> dist/thunet-<version>-1-x86_64.pkg.tar.zst
 #                                 (aarch64 on linux-aarch64)
+# `pixi run -e package rpm`    -> dist/thunet-<version>-1.x86_64.rpm
+#                                 (aarch64 on linux-aarch64)
 
 [feature.package.target.win-64.dependencies]
 dotnet = "8.*"
@@ -163,3 +165,12 @@ deb-debug = { cmd = "cargo deb --no-build --profile pkgdebug --no-strip --deb-re
 # Arch Linux: assembled directly with tar + zstd (scripts/build_pacman.sh), so
 # no makepkg or Arch host is needed.
 pacman = { cmd = "bash scripts/build_pacman.sh", depends-on = ["release"] }
+# cargo-generate-rpm is not on conda-forge, so it is built into this
+# environment. The package is generated in Rust without rpmbuild.
+# LZMA_API_STATIC makes liblzma-sys build the bundled xz instead of probing
+# pkg-config: on Arch that probe finds /usr/lib/liblzma.pc and passes
+# -L /usr/lib, which puts the host glibc ahead of the conda sysroot and breaks
+# the link on __libc_csu_init.
+rpm-tool = "LZMA_API_STATIC=1 cargo install --locked --root \"$CONDA_PREFIX\" cargo-generate-rpm"
+# Fedora/RPM: metadata and scriptlets live in Cargo.toml and packaging/rpm.
+rpm = { cmd = "bash scripts/build_rpm.sh", depends-on = ["rpm-tool", "release"] }

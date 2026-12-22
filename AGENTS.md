@@ -20,7 +20,7 @@ Use placeholders instead:
 
 Public service names (`auth4.tsinghua.edu.cn`, `Tsinghua-Secure`) are fine.
 
-Runtime state and build artifacts are ignored: `credential.bin`, `key.bin`, `config.json`, `core.log`, `crash.log`, `dist/`, `*.msi`, `*.deb`, `*.pkg.tar.zst`, `*.tar.gz`. Never force-add them.
+Runtime state and build artifacts are ignored: `credential.bin`, `key.bin`, `config.json`, `core.log`, `crash.log`, `dist/`, `*.msi`, `*.deb`, `*.pkg.tar.zst`, `*.rpm`, `*.tar.gz`. Never force-add them.
 
 Before committing, review `git diff --cached`. If personal data ever lands in a commit, rewrite the history instead of adding a second commit that deletes it (a deletion commit leaves the value readable in the old commit).
 
