@@ -526,7 +526,7 @@ pwsh -File scripts/winget_manifest.ps1 -BaseUrl https://github.com/<you>/thunet/
 
 1. Upload `dist/thunet-<version>-x64.msi` to a release; keep the asset name stable — the manifest hash must match the exact bytes.
 2. Regenerate the manifests with the real `-BaseUrl`, so `InstallerSha256` matches the uploaded file.
-3. Submit them, either with [`wingetcreate`](https://github.com/microsoft/winget-create): `wingetcreate submit --token <GitHub PAT> dist/winget`, or by opening a pull request that adds the three YAML files under `manifests/t/THUnet/THUnet/<version>/` in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs).
+3. Submit them: the release workflow does it with `scripts/winget_submit.ps1`, which creates a branch on the fork and opens the pull request through the GitHub API without syncing the fork's `master` (syncing it hits `.github/workflows` changes and needs the `workflow` token scope). By hand you can run `WINGET_TOKEN=<GitHub PAT> pwsh -File scripts/winget_submit.ps1`, use [`wingetcreate`](https://github.com/microsoft/winget-create): `wingetcreate submit --token <GitHub PAT> dist/winget`, or open a pull request that adds the three YAML files under `manifests/t/THUnet/THUnet/<version>/` in [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs).
 4. After the automated validation passes and the PR is merged, `winget search THUnet` finds the package and install/upgrade/uninstall work as in 8.1.
 
 Things the community repository will check: the installer URL must be public HTTPS, the SHA256 must match, the package must install **and** uninstall silently (`/qn` — the MSI does), and `Publisher` / `PackageName` should match what the installer writes to *Installed apps* (`THUnet contributors` / `THUnet`).

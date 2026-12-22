@@ -108,6 +108,9 @@ jobs:
       # Optional: needs a classic PAT with `public_repo` stored as WINGET_TOKEN.
       # Without the secret the release still succeeds and you can submit the
       # manifests from dist/winget by hand (they are release assets).
+      # The submit script opens the fork branch and the pull request through
+      # the GitHub API instead of wingetcreate, so the fork's master never has
+      # to be synced (that would need the `workflow` scope; see the script).
       # `secrets` is not an allowed context in a step's `if:`, so the presence
       # check happens here and is published as an output instead.
       - name: Check for WINGET_TOKEN
@@ -123,14 +126,8 @@ jobs:
         if: steps.winget.outputs.enabled == 'true' && steps.version.outputs.publish == 'true' && steps.version.outputs.prerelease == 'false'
         shell: pwsh
         env:
-          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
-        run: |
-          winget install --id Microsoft.WingetCreate --exact --source winget `
-            --accept-package-agreements --accept-source-agreements --disable-interactivity
-          $wc = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\wingetcreate.exe"
-          if (-not (Test-Path $wc)) { throw "wingetcreate was not installed" }
-          & $wc submit -p "New package: THUnet.THUnet version ${{ steps.version.outputs.version }}" `
-            -n dist\winget
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: ./scripts/winget_submit.ps1 -ManifestDir dist/winget
 
   # ------------------------------------------------------------------- Linux
   # Everything happens inside the pixi `package` environment, so no apt

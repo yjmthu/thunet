@@ -516,7 +516,7 @@ pwsh -File scripts/winget_manifest.ps1 -BaseUrl https://github.com/<you>/thunet/
 
 1. 把 `dist/thunet-<version>-x64.msi` 上传到 Release；保持资产名稳定 —— 清单里的 hash 必须与字节完全一致。
 2. 用真实的 `-BaseUrl` 重新生成清单，让 `InstallerSha256` 与上传的文件一致。
-3. 提交清单，可以用 [`wingetcreate`](https://github.com/microsoft/winget-create)：`wingetcreate submit --token <GitHub PAT> dist/winget`，或者直接向 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) 提 PR，在 `manifests/t/THUnet/THUnet/<version>/` 下加入三个 YAML 文件。
+3. 提交清单：release 工作流用 `scripts/winget_submit.ps1`，它在 fork 上建分支并通过 GitHub API 开 PR，不先同步 fork 的 `master`（同步会带上 `.github/workflows` 改动，需要 token 的 `workflow` 权限）。手动可以用 `WINGET_TOKEN=<GitHub PAT> pwsh -File scripts/winget_submit.ps1`，也可以用 [`wingetcreate`](https://github.com/microsoft/winget-create)：`wingetcreate submit --token <GitHub PAT> dist/winget`，或者直接向 [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) 提 PR，在 `manifests/t/THUnet/THUnet/<version>/` 下加入三个 YAML 文件。
 4. 自动验证通过、PR 合并后，`winget search THUnet` 就能找到这个包，安装/升级/卸载与 8.1 一致。
 
 社区仓库会检查：安装包 URL 必须是公开 HTTPS、SHA256 必须匹配、必须能**静默**安装 **和**卸载（`/qn`，MSI 已满足），`Publisher` / `PackageName` 要与安装包写进 *已安装的应用* 的值一致（`THUnet contributors` / `THUnet`）。

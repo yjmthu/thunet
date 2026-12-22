@@ -12,8 +12,9 @@
 
   Publishing to the community repository:
       1. upload the MSI to a release and pass its URL as -BaseUrl
-      2. wingetcreate submit --token <GitHub token> dist/winget
-     (or open a PR with the files copied to
+      2. WINGET_TOKEN=<token> pwsh -File scripts/winget_submit.ps1
+     (or run `wingetcreate submit --token <GitHub token> dist/winget`, or open
+      a PR by hand with the files under
       manifests/t/THUnet/THUnet/<version>/ in microsoft/winget-pkgs)
 
 .PARAMETER BaseUrl
