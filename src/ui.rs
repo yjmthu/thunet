@@ -779,7 +779,7 @@ fn autostart_entry(minimized: bool, portable: bool) -> Option<Autostart> {
 }
 
 impl App {
-  pub fn new(cfg: Config, minimized: bool, font: Option<&'static str>) -> Self {
+  pub fn new(cfg: Config, minimized: bool, font: Option<String>) -> Self {
     // The root window already exists at this point (eframe creates it before
     // calling the app creator) but has not been shown yet, so cloaking it here
     // means the forced show after the first painted frame stays invisible.
@@ -6764,7 +6764,23 @@ fn paint_toast(ctx: &egui::Context, toast: Option<&Toast>) {
 /// egui's bundled fonts have no CJK glyphs, so Chinese text renders as boxes.
 /// Append the first available system CJK font as a fallback (latin text still
 /// uses the default font because this is appended, not prepended).
-fn install_fonts(ctx: &egui::Context) -> Option<&'static str> {
+#[cfg(target_os = "linux")]
+fn install_fonts(ctx: &egui::Context) -> Option<String> {
+  // Linux asks fontconfig, which knows where each distribution installs its
+  // fonts; a path list can never name every distribution's directory.
+  let path = fontconfig_cjk_font()?;
+  if load_cjk_font(ctx, &path) {
+    Some(path)
+  } else {
+    None
+  }
+}
+
+/// egui's bundled fonts have no CJK glyphs, so Chinese text renders as boxes.
+/// Append the first available system CJK font as a fallback (latin text still
+/// uses the default font because this is appended, not prepended).
+#[cfg(not(target_os = "linux"))]
+fn install_fonts(ctx: &egui::Context) -> Option<String> {
   const CANDIDATES: &[&str] = &[
     // Windows
     "C:/Windows/Fonts/msyh.ttc", // Microsoft YaHei
@@ -6772,13 +6788,6 @@ fn install_fonts(ctx: &egui::Context) -> Option<&'static str> {
     "C:/Windows/Fonts/simsun.ttc",
     // macOS
     "/System/Library/Fonts/PingFang.ttc",
-    // Linux
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
-    // Arch and Fedora package the same fonts under different directories
-    "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
-    "/usr/share/fonts/wenquanyi/wqy-microhei/wqy-microhei.ttc",
     // Android
     "/system/fonts/NotoSansCJK-Regular.ttc",
     "/system/fonts/NotoSansCJKsc-Regular.otf",
@@ -6787,25 +6796,61 @@ fn install_fonts(ctx: &egui::Context) -> Option<&'static str> {
   ];
 
   for path in CANDIDATES {
-    let Ok(bytes) = std::fs::read(path) else {
-      continue;
-    };
-    let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert(
-      "cjk".to_owned(),
-      std::sync::Arc::new(egui::FontData::from_owned(bytes)),
-    );
-    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-      fonts
-        .families
-        .entry(family)
-        .or_default()
-        .push("cjk".to_owned());
+    if load_cjk_font(ctx, path) {
+      return Some((*path).to_owned());
     }
-    ctx.set_fonts(fonts);
-    return Some(path);
   }
   None
+}
+
+/// Read `path` and append it as the `cjk` fallback font to both families.
+fn load_cjk_font(ctx: &egui::Context, path: &str) -> bool {
+  let Ok(bytes) = std::fs::read(path) else {
+    return false;
+  };
+  let mut fonts = egui::FontDefinitions::default();
+  fonts.font_data.insert(
+    "cjk".to_owned(),
+    std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+  );
+  for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+    fonts
+      .families
+      .entry(family)
+      .or_default()
+      .push("cjk".to_owned());
+  }
+  ctx.set_fonts(fonts);
+  true
+}
+
+/// Ask fontconfig for an installed Chinese font.
+///
+/// `fc-list` rather than `fc-match`: `fc-match` always answers, even with a
+/// Latin-only face when no CJK font is installed, while `fc-list :lang=zh-cn`
+/// only prints fonts that declare Chinese coverage. Spawning the tool keeps
+/// this free of a link-time libfontconfig dependency and runs once at startup.
+#[cfg(target_os = "linux")]
+fn fontconfig_cjk_font() -> Option<String> {
+  let output = std::process::Command::new("fc-list")
+    .args([":lang=zh-cn", "-f", "%{file}\n"])
+    .output()
+    .ok()?;
+  if !output.status.success() {
+    return None;
+  }
+  let listing = String::from_utf8(output.stdout).ok()?;
+  let paths: Vec<&str> = listing
+    .lines()
+    .map(str::trim)
+    .filter(|line| !line.is_empty())
+    .collect();
+  // Prefer the Regular face when the family ships several weights.
+  let chosen = paths
+    .iter()
+    .find(|path| path.contains("Regular"))
+    .or_else(|| paths.first())?;
+  Some((*chosen).to_owned())
 }
 
 /// Keeps the window out of the compositor while the app is supposed to live in

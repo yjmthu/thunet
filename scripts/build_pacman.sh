@@ -95,6 +95,7 @@ depend = libx11
 depend = libxcursor
 depend = libxi
 depend = libxkbcommon
+depend = libxkbcommon-x11
 depend = libxrandr
 depend = polkit
 depend = wayland

@@ -177,14 +177,14 @@ maintainer = "THUnet contributors"
 section = "net"
 priority = "optional"
 maintainer-scripts = "packaging/debian"
-# libgtk-3 drives the tray; libappindicator is dlopen()ed at startup and
-# panics when absent, so both are hard dependencies. Alternatives cover
-# Debian <= 12 (libgtk-3-0 / libappindicator3-1) and Ubuntu >= 24.04
-# (libgtk-3-0t64 / libayatana-appindicator3-1).
+# libgtk-3 drives the tray; libappindicator and libxkbcommon-x11 (winit's X11
+# backend) are dlopen()ed at startup and panic when absent, so all are hard
+# dependencies. Alternatives cover Debian <= 12 (libgtk-3-0 / libappindicator3-1)
+# and Ubuntu >= 24.04 (libgtk-3-0t64 / libayatana-appindicator3-1).
 # `pkexec` is what the window uses to register, start and stop the service
 # (`pkexec` is its own package since polkit 123; Debian 12 still ships the same
 # binary inside `policykit-1`).
-depends = "libc6, libgl1, libegl1, libxkbcommon0, libwayland-client0, libx11-6, libxcursor1, libxi6, libxrandr2, libfontconfig1, libgtk-3-0 | libgtk-3-0t64, libayatana-appindicator3-1 | libappindicator3-1, pkexec | policykit-1"
+depends = "libc6, libgl1, libegl1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libx11-6, libxcursor1, libxi6, libxrandr2, libfontconfig1, libgtk-3-0 | libgtk-3-0t64, libayatana-appindicator3-1 | libappindicator3-1, pkexec | policykit-1"
 extended-description = """\
 Tray client for the Tsinghua University campus network: logs in through the
 SRun portal, keeps the session alive, shows the assigned addresses and traffic,
@@ -205,8 +205,9 @@ assets = [
 # `cargo generate-rpm` (pixi run -e package rpm). The binary, launcher entry,
 # icon and completions are installed system-wide; user settings and autostart
 # stay per user. Requires use Fedora package names and auto-req is disabled:
-# libappindicator is dlopen()ed and pkexec is spawned at runtime, so `ldd`
-# cannot see either, and the remaining dependency list mirrors the .deb.
+# libappindicator and libxkbcommon-x11 are dlopen()ed and pkexec is spawned at
+# runtime, so `ldd` cannot see any of them, and the remaining dependency list
+# mirrors the .deb.
 [package.metadata.generate-rpm]
 release = "1"
 auto-req = "no"
@@ -269,6 +270,7 @@ gtk3 = "*"
 fontconfig = "*"
 libwayland-client = "*"
 libxkbcommon = "*"
+libxkbcommon-x11 = "*"
 libX11 = "*"
 libXcursor = "*"
 libXi = "*"
