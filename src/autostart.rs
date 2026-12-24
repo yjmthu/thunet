@@ -76,12 +76,12 @@ impl ServiceAction {
 
 /// Whether `thunet service <action>` must refuse in a portable process.
 ///
-/// Portable mode has no machine service: the core is a thread of the window
+/// Portable mode has no machine service: the core is a thread of the tray host
 /// (or, after `service start`, a process of its own). Only `install` and
 /// `uninstall` are refused: they are about the *machine* service, and running
 /// them here would register this very executable as the machine core while the
 /// user is looking at their own portable setup. The other verbs have a portable
-/// meaning - `status`, `enable` and `disable` address the window's login entry,
+/// meaning - `status`, `enable` and `disable` address the app's login entry,
 /// `start` runs a headless core, `stop` ends it - and are handled in
 /// `desktop::portable_service`.
 ///
@@ -98,9 +98,8 @@ mod portable_service {
   use super::{ServiceAction, service_refused_in_portable};
 
   /// Only the two verbs that write the machine registration are refused; the
-  /// window's own login entry, the headless core and its stop all have a
-  /// portable meaning. Pinned as a whole list so a new verb cannot slip
-  /// through.
+  /// app's own login entry, the headless core and its stop all have a portable
+  /// meaning. Pinned as a whole list so a new verb cannot slip through.
   #[test]
   fn portable_refuses_only_the_machine_registration_verbs() {
     let refused: Vec<bool> = [
@@ -150,7 +149,7 @@ pub struct Autostart {
 pub struct LoginStatus {
   pub enabled: bool,
   /// The entry that does the starting: `thunet.service` on Linux, the service
-  /// on Windows, or the window's own login entry in portable mode.
+  /// on Windows, or the app's own login entry in portable mode.
   pub entry: String,
   /// One line naming the command or setting that turns it on.
   pub hint: String,
@@ -307,9 +306,9 @@ impl Autostart {
 /// Whether the platform's service manager starts the background core at boot.
 ///
 /// This asks the OS, so it describes the machine's service whatever process
-/// asks. A portable core is a thread of its window and never starts on its own,
-/// which is why the core reports this as `false` rather than calling here (see
-/// `core::core_info`).
+/// asks. A portable core is a thread of the tray host and never starts on its
+/// own, which is why the core reports this as `false` rather than calling here
+/// (see `core::core_info`).
 pub fn core_starts_at_boot() -> bool {
   imp::core_starts_at_boot()
 }
@@ -750,8 +749,8 @@ mod imp {
       return LoginStatus {
         enabled: tray_registered(a),
         entry: tray_task_name(a),
-        hint: "turn it on with `Start this window at login` in the settings page: a portable \
-               window has no service"
+        hint: "turn it on with `Start at login` in the settings page: a portable \
+               setup has no service"
           .into(),
       };
     }
@@ -2097,8 +2096,8 @@ mod imp {
       return LoginStatus {
         enabled: tray_registered(a),
         entry: format!("{}.desktop", app_name(a)),
-        hint: "turn it on with `Start this window at login` in the settings page: a portable \
-               window has no service"
+        hint: "turn it on with `Start at login` in the settings page: a portable \
+               setup has no service"
           .into(),
       };
     }

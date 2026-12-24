@@ -24,6 +24,7 @@ _thunet() {
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help]' \
@@ -50,6 +51,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help]' \
@@ -67,6 +69,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help]' \
@@ -84,6 +87,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help]' \
@@ -111,6 +115,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help (see more with '\''--help'\'')]' \
@@ -128,6 +133,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help]' \
@@ -146,6 +152,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help (see more with '\''--help'\'')]' \
@@ -163,6 +170,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help (see more with '\''--help'\'')]' \
@@ -188,6 +196,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help (see more with '\''--help'\'')]' \
@@ -213,6 +222,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help]' \
@@ -230,6 +240,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help]' \
@@ -248,6 +259,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help (see more with '\''--help'\'')]' \
@@ -269,6 +281,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help (see more with '\''--help'\'')]' \
@@ -286,6 +299,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help]' \
@@ -303,6 +317,7 @@ _arguments "${_arguments_options[@]}" : \
 '--http[Use plain http instead of https]' \
 '--minimized[Start minimised to the tray (used by the autostart entry)]' \
 '--visible[Start on screen even when the saved preference says to start in the tray]' \
+'--window[Internal\: run as the window process of the tray host]' \
 '--machine[Act as if \`THUNET_STATE_DIR\` were unset\: talk to the machine setup only]' \
 '--signal-only[Internal\: raise the machine-wide quit signal and exit]' \
 '-h[Print help (see more with '\''--help'\'')]' \
@@ -404,7 +419,7 @@ _thunet_commands() {
 'service-admin:Perform one privileged service operation (the elevated half of \`service <action>\`, not for humans)' \
 'service-purge:Delete the machine state directory after a real uninstall (installer internal; never called for an upgrade or repair)' \
 'service-restore:Put the package back the way the install found it\: start the core if it was running, then restore the windows the quit step closed (installer internal)' \
-'quit:Ask the running window to quit, then wait until it is really gone' \
+'quit:Ask the running app to quit, then wait until it is really gone' \
 'config:Print the core'\''s effective settings' \
 'shortcut:Create a desktop shortcut for this executable' \
 'completions:Print a shell completion script' \
@@ -445,7 +460,7 @@ _thunet__subcmd__help_commands() {
 'service-admin:Perform one privileged service operation (the elevated half of \`service <action>\`, not for humans)' \
 'service-purge:Delete the machine state directory after a real uninstall (installer internal; never called for an upgrade or repair)' \
 'service-restore:Put the package back the way the install found it\: start the core if it was running, then restore the windows the quit step closed (installer internal)' \
-'quit:Ask the running window to quit, then wait until it is really gone' \
+'quit:Ask the running app to quit, then wait until it is really gone' \
 'config:Print the core'\''s effective settings' \
 'shortcut:Create a desktop shortcut for this executable' \
 'completions:Print a shell completion script' \

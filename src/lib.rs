@@ -27,7 +27,10 @@ mod shortcut;
 mod single;
 mod srun;
 mod theme;
+#[cfg(not(target_os = "android"))]
 mod tray;
+#[cfg(not(target_os = "android"))]
+mod tray_host;
 mod ui;
 #[cfg(windows)]
 mod winsvc;

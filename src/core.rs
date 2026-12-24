@@ -1149,11 +1149,11 @@ pub fn worker(cfg: CoreConfig, rx: Receiver<Cmd>, tx: Sink) {
             )))
             .ok();
           } else if crate::ipc::hosted() {
-            // The core is a thread of the window that started it: the window
+            // The core is a thread of the process that hosts it: the host
             // stays, the core ends. Exiting the process here would close the
-            // window as well, which is what the pre-host design did.
+            // tray host (or the Activity) as well.
             crate::ipc::request_stop();
-            tx.send(Ev::Log(Line::info("stopping: this window hosts the core")))
+            tx.send(Ev::Log(Line::info("stopping: this process hosts the core")))
               .ok();
             return;
           } else {

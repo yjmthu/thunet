@@ -1,15 +1,12 @@
-//! Tray icon façade.
+//! Tray icon façade for the desktop tray host.
 //!
-//! The desktop builds a real tray icon; Android has no tray, so the same API
-//! returns an inert object. Keeping the type here means the window code never
-//! needs a `cfg` for the tray itself.
+//! The window process has no tray icon; the long-lived host owns it and drives
+//! it from its own small event loop, so this module never depends on egui.
 
-/// What a tray menu item or an icon click asks the window to do.
-///
-/// Android has no tray, so its inert [`Tray`] never builds a menu item and no
-/// variant is constructed there.
+use std::time::{Duration, Instant};
+
+/// What a tray menu item or an icon click asks the host to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(target_os = "android", allow(dead_code))]
 pub enum Action {
   Connect,
   Disconnect,
@@ -18,9 +15,49 @@ pub enum Action {
   Quit,
 }
 
-#[cfg(not(target_os = "android"))]
+/// Shortest interval between two tray bitmap writes.
+///
+/// The Linux backend exports the icon as a fresh PNG file and tells the shell
+/// where it is; the shell reads that file when the property changes. A read
+/// that lands after the next bitmap has replaced the file fails, and GNOME then
+/// draws its fallback glyph - three dots in the top bar - without retrying on
+/// its own. Spacing the writes makes that race impossible; a state that comes
+/// and goes inside the interval is coalesced away instead of written.
+const TRAY_MIN_GAP: Duration = Duration::from_millis(500);
+
+/// May the tray write a bitmap at `now`? `last` is when the previous one was
+/// written, so `None` (nothing written yet) is always due.
+pub fn tray_write_due(last: Option<Instant>, now: Instant) -> bool {
+  last.is_none_or(|at| now.saturating_duration_since(at) >= TRAY_MIN_GAP)
+}
+
+/// `gtk::init()` before the tray is built.
+///
+/// `tray-icon`'s Linux menu uses gtk-rs, whose constructors panic unless
+/// `gtk::init()` ran first on the calling thread.
+#[cfg(target_os = "linux")]
+pub fn init_gtk() -> Result<(), String> {
+  gtk::init().map_err(|e| format!("gtk: {e}"))
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn init_gtk() -> Result<(), String> {
+  Ok(())
+}
+
+/// GTK delivers the appindicator menu callbacks through its own main context;
+/// the host loop has to iterate it or clicks are queued forever.
+#[cfg(target_os = "linux")]
+pub fn pump_gtk() {
+  while gtk::events_pending() {
+    gtk::main_iteration_do(false);
+  }
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn pump_gtk() {}
+
 mod imp {
-  use eframe::egui;
   use tray_icon::TrayIconBuilder;
   use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 
@@ -39,6 +76,7 @@ mod imp {
 
   impl Tray {
     pub fn new(title: &str, texts: &Texts, fill: [u8; 3]) -> Self {
+      click::install();
       let connect = MenuItem::with_id("connect", texts.connect, true, None);
       let disconnect = MenuItem::with_id("disconnect", texts.disconnect, true, None);
       let show = MenuItem::with_id("show", texts.show_window, true, None);
@@ -70,9 +108,7 @@ mod imp {
     }
 
     /// `false` when the platform refused to create an icon (no notification
-    /// area, e.g. inside a validation sandbox). The window then stays
-    /// window-only: closing quits instead of hiding, and a hidden start is not
-    /// attempted.
+    /// area, e.g. inside a validation sandbox).
     pub fn available(&self) -> bool {
       self.icon.is_some()
     }
@@ -160,18 +196,13 @@ mod imp {
     }
   }
 
-  pub fn install_events(ctx: &egui::Context) {
-    click::install(ctx);
-  }
-
   /// Windows only: the Linux backend never emits a `TrayIconEvent`.
   #[cfg(windows)]
   mod click {
     use std::sync::OnceLock;
     use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
-    use std::time::{Duration, Instant};
+    use std::time::Instant;
 
-    use eframe::egui;
     use tray_icon::{MouseButton, MouseButtonState, TrayIconEvent};
 
     use super::{DOUBLE_CLICK_MS, click_outcome, is_double_click};
@@ -189,8 +220,7 @@ mod imp {
       clock().elapsed().as_millis() as u64 + 1
     }
 
-    pub fn install(ctx: &egui::Context) {
-      let ctx = ctx.clone();
+    pub fn install() {
       TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
         if !matches!(
           event,
@@ -211,9 +241,8 @@ mod imp {
         CLICKS.store(if double { 2 } else { 1 }, Ordering::Relaxed);
         // A single click is only acted on once the deadline has passed: acting
         // at once would show the window on the first click of a double click
-        // and hide it again on the second, which looks like a flash.
-        ctx.request_repaint_after(Duration::from_millis(DOUBLE_CLICK_MS));
-        ctx.request_repaint();
+        // and hide it again on the second, which looks like a flash. The host
+        // loop polls `take()` again well inside the deadline.
       }));
     }
 
@@ -229,9 +258,7 @@ mod imp {
 
   #[cfg(not(windows))]
   mod click {
-    use eframe::egui;
-
-    pub fn install(_ctx: &egui::Context) {}
+    pub fn install() {}
     pub fn take() -> Option<bool> {
       None
     }
@@ -260,41 +287,30 @@ mod imp {
   }
 }
 
-#[cfg(target_os = "android")]
-mod imp {
-  use eframe::egui;
+pub use imp::Tray;
 
-  use super::Action;
-  use crate::i18n::Texts;
+#[cfg(test)]
+mod timing_tests {
+  use super::*;
 
-  pub struct Tray;
-
-  impl Tray {
-    pub fn new(_title: &str, _texts: &Texts, _fill: [u8; 3]) -> Self {
-      Self
-    }
-
-    pub fn available(&self) -> bool {
-      false
-    }
-
-    pub fn set_texts(&self, _texts: &Texts) {}
-
-    pub fn set_enabled(&self, _connect: bool, _disconnect: bool) {}
-
-    pub fn set_color(&self, _fill: [u8; 3]) -> Result<(), String> {
-      Ok(())
-    }
-
-    #[allow(dead_code)]
-    pub fn set_tooltip(&self, _tip: &str) {}
-
-    pub fn poll(&self) -> Option<Action> {
-      None
-    }
+  /// Two tray writes closer than the shell's read are what leaves GNOME on its
+  /// placeholder glyph, so the second one waits instead of racing the first.
+  #[test]
+  fn tray_writes_are_spaced_by_the_minimum_gap() {
+    let base = Instant::now();
+    assert!(tray_write_due(None, base), "the first write is always due");
+    assert!(
+      !tray_write_due(Some(base), base),
+      "a write in the same instant must wait"
+    );
+    assert!(!tray_write_due(
+      Some(base),
+      base + TRAY_MIN_GAP - Duration::from_millis(1)
+    ));
+    assert!(tray_write_due(Some(base), base + TRAY_MIN_GAP));
+    assert!(tray_write_due(
+      Some(base),
+      base + TRAY_MIN_GAP + Duration::from_secs(3)
+    ));
   }
-
-  pub fn install_events(_ctx: &egui::Context) {}
 }
-
-pub use imp::{Tray, install_events};

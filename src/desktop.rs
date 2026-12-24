@@ -143,6 +143,14 @@ struct Cli {
   /// open. It wins over both `--minimized` and `start_minimized`.
   #[arg(long, global = true, hide = true)]
   visible: bool,
+  /// Internal: run as the window process of the tray host.
+  ///
+  /// On the desktop the default process is the tray host: it owns the tray
+  /// icon, the core link and the single-instance guard, and starts this window
+  /// process when the window is needed. A window process never owns the guard
+  /// or a tray icon, and closing it ends only the window.
+  #[arg(long, global = true, hide = true)]
+  window: bool,
   /// Where `config.json` and `credential.bin` live. The Windows service is
   /// registered with the installing user's directory, because the token it
   /// runs under has no profile of its own.
@@ -271,7 +279,7 @@ Without a pipe and without -i (a terminal, a bare launch) nothing is read at all
 the command only asks the service to connect with the pair it already holds.
 
 Every run also reports whether the app starts by itself at login: the entry that
-does it (`thunet.service`, the Windows service, or the window's own login entry in
+does it (`thunet.service`, the Windows service, or the app's own login entry in
 portable mode) and, when it is disabled, the command or setting that turns it on.
 
 The password never reaches argv and never enters the shell history: it is only
@@ -364,7 +372,7 @@ enum Cmd {
   /// this asks for once.
   ///
   /// A portable setup (`THUNET_STATE_DIR`) has no machine service: there
-  /// `status`, `enable` and `disable` address the window's own login entry,
+  /// `status`, `enable` and `disable` address the app's own login entry,
   /// `start`/`stop`/`restart` run and end a core of that state directory, and
   /// only `install`/`uninstall` are refused (`--machine` is the explicit way to
   /// the machine service).
@@ -388,12 +396,12 @@ enum Cmd {
   /// internal).
   #[command(hide = true)]
   ServiceRestore,
-  /// Ask the running window to quit, then wait until it is really gone.
+  /// Ask the running app to quit, then wait until it is really gone.
   ///
-  /// Closing the window only hides it — that is what a tray app has to do — and
-  /// killing the process skips its shutdown. An installer therefore asks here
-  /// instead: the window exits through its own event loop and this command
-  /// polls the single-instance name until it disappears.
+  /// Closing the window only hides the app — the tray host keeps running — and
+  /// killing a process skips its shutdown. An installer therefore asks here
+  /// instead: the tray host closes its window and exits through its own event
+  /// loop, and this command polls the single-instance name until it disappears.
   Quit {
     /// Give up (and report) after this many milliseconds.
     #[arg(long, default_value_t = 20_000)]
@@ -524,12 +532,18 @@ fn run(cli: Cli) -> Result<(), String> {
   }
   let cfg = config::Config::load();
 
-  // No subcommand -> run the tray/window app. The HTTP agent is only built for
-  // the CLI subcommands below, so launching the GUI does no network setup on
-  // the startup path (the worker thread owns its own client).
+  // Internal: the window process the tray host starts. It never owns the
+  // single-instance guard or the tray icon; its lifecycle is one showing.
+  if cli.window {
+    return ui::run(cfg);
+  }
+
+  // No subcommand -> run the tray host. The HTTP agent is only built for
+  // the CLI subcommands below, so launching the frontend does no network setup
+  // on the startup path (the worker thread owns its own client).
   let Some(cmd) = cli.cmd else {
-    // A second launch only asks the running copy to show its window.
-    let Some(_instance) = single::acquire() else {
+    // A second launch only asks the running host to show its window.
+    let Some(instance) = single::acquire() else {
       return Ok(());
     };
     // `--minimized` (the autostart entry passes it) and the saved setting are
@@ -538,11 +552,11 @@ fn run(cli: Cli) -> Result<(), String> {
     // upgrade restoring a window that was open must not honour a preference
     // that would hide it.
     let minimized = !cli.visible && (cli.minimized || cfg.start_minimized);
-    // The window never starts a service by itself: it only talks to one that
-    // already answers (autostart at boot, `thunet service start`, or the
+    // The host never starts a machine service by itself: it only talks to one
+    // that already answers (autostart at boot, `thunet service start`, or the
     // status page's *Start* button). Starting one here would make a deliberate
-    // `systemctl stop` look broken the next time the window opens.
-    return ui::run(cfg, minimized);
+    // `systemctl stop` / `sc stop` look broken the next time the app opens.
+    return crate::tray_host::run(cfg, minimized, instance);
   };
 
   match cmd {
@@ -869,20 +883,20 @@ fn run(cli: Cli) -> Result<(), String> {
       }
     }
     Cmd::Service { action } => {
-      // Portable mode has no machine service: the core is a thread of the window
-      // (or, after `service start`, a process of its own). Only `install` and
-      // `uninstall` address the machine service, and running them here would
-      // register this very executable as the machine core while the user is
-      // looking at their own portable setup. The rest have a portable meaning
-      // and are handled in `portable_service`. `service-admin` is deliberately
-      // not gated (see its arm below).
+      // Portable mode has no machine service: the core is a thread of the tray
+      // host (or, after `service start`, a process of its own). Only `install`
+      // and `uninstall` address the machine service, and running them here
+      // would register this very executable as the machine core while the user
+      // is looking at their own portable setup. The rest have a portable
+      // meaning and are handled in `portable_service`. `service-admin` is
+      // deliberately not gated (see its arm below).
       if ipc::portable() {
         if autostart::service_refused_in_portable(action) {
           return Err(
-            "portable mode has no machine service to install: the core runs inside the window, \
-             so it lives exactly as long as the window does. `service start` runs a core of this \
-             state directory without a window, `service stop` ends it, and `service \
-             enable|disable` control this window's login entry. To act on the machine service, \
+            "portable mode has no machine service to install: the core runs inside the tray \
+             host, so it lives exactly as long as that process does. `service start` runs a \
+             core of this state directory on its own, `service stop` ends it, and `service \
+             enable|disable` control the app's login entry. To act on the machine service, \
              run `thunet --machine service …`"
               .into(),
           );
@@ -1243,7 +1257,7 @@ fn session_line(state: session::State, held: &str) -> String {
 
 /// The line `thunet login` prints about starting by itself.
 ///
-/// Machine mode names the service; a portable window names its own login entry,
+/// Machine mode names the service; a portable setup names its own login entry,
 /// because it has no service to point at. Both are read from the OS on every
 /// run, so deleting an entry by hand is reflected at once.
 fn autostart_line(minimized: bool) -> String {
@@ -1272,9 +1286,9 @@ fn autostart_words(status: &autostart::LoginStatus) -> String {
 /// `thunet service <enable|disable|status>` in portable mode.
 ///
 /// There is no machine service here; the only thing that can start this core is
-/// the window itself, so these three verbs address the window's login entry -
-/// the CLI half of the settings checkbox. `--machine service …` stays the way
-/// to the machine service, and the caller has already refused every other verb.
+/// the tray host, so these three verbs address the app's login entry - the CLI
+/// half of the settings checkbox. `--machine service …` stays the way to the
+/// machine service, and the caller has already refused every other verb.
 fn portable_service(action: autostart::ServiceAction, minimized: bool) -> Result<(), String> {
   match action {
     autostart::ServiceAction::Status => {
@@ -1284,7 +1298,7 @@ fn portable_service(action: autostart::ServiceAction, minimized: bool) -> Result
       let entry = portable_entry(minimized)?;
       entry.set_tray(true)?;
       say(&format!(
-        "window autostart enabled ({})",
+        "autostart enabled ({})",
         entry.login_status().entry
       ));
     }
@@ -1292,7 +1306,7 @@ fn portable_service(action: autostart::ServiceAction, minimized: bool) -> Result
       let entry = portable_entry(minimized)?;
       entry.set_tray(false)?;
       say(&format!(
-        "window autostart disabled ({})",
+        "autostart disabled ({})",
         entry.login_status().entry
       ));
     }
@@ -1305,7 +1319,7 @@ fn portable_service(action: autostart::ServiceAction, minimized: bool) -> Result
     // `service_refused_in_portable` filters these out before the call.
     other => {
       return Err(format!(
-        "`service {}` means nothing to a portable window",
+        "`service {}` means nothing to a portable setup",
         other.name()
       ));
     }
@@ -1313,7 +1327,7 @@ fn portable_service(action: autostart::ServiceAction, minimized: bool) -> Result
   Ok(())
 }
 
-/// The login entry of this portable window, for the autostart verbs.
+/// The login entry of this portable setup, for the autostart verbs.
 fn portable_entry(minimized: bool) -> Result<autostart::Autostart, String> {
   autostart::Autostart::portable(minimized, config::dir())
     .ok_or_else(|| "cannot determine the executable path".to_string())
@@ -1321,7 +1335,7 @@ fn portable_entry(minimized: bool) -> Result<autostart::Autostart, String> {
 
 /// Start the core of this portable setup as a process of its own.
 ///
-/// A CLI process cannot host the thread a window hosts, so this runs the
+/// A CLI process cannot host the thread the tray host hosts, so this runs the
 /// documented headless core (`thunet core --state-dir …`) instead. An open
 /// window attaches to it like any other frontend. Its output goes next to the
 /// state directory: there is no console anybody would see it on.
@@ -1352,8 +1366,8 @@ fn portable_start() -> Result<(), String> {
 
 /// Stop the core of this portable setup, wherever it lives.
 ///
-/// `Cmd::Shutdown` ends a thread hosted by the window or a process of its own;
-/// the window, if it is open, stays open in both cases.
+/// `Cmd::Shutdown` ends a thread hosted by the tray host or a process of its
+/// own; the tray host and the window, if one is open, stay in both cases.
 fn portable_stop() -> Result<(), String> {
   let Some(link) = ipc::open() else {
     say("the core is not running");
@@ -1361,7 +1375,7 @@ fn portable_stop() -> Result<(), String> {
   };
   link.send(CoreCmd::Shutdown);
   // A hosted core cannot report this over the socket: both halves of the
-  // connection live in the window's process, so no EOF is sent and `alive()`
+  // connection live in the host's process, so no EOF is sent and `alive()`
   // would stay true. What does change is the endpoint - `serve` drops the
   // listener when the host asked it to stop - so wait for that instead. This
   // also covers the separate-process case, which exits outright.

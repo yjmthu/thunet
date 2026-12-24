@@ -361,8 +361,9 @@ pub struct CoreInfo {
   /// auto connect on, and after a manual connect.
   pub wanted_online: bool,
   /// Whether the core itself starts with the machine: the service's start type,
-  /// read from the service manager. A portable core is a thread of its window,
-  /// so it always answers `false`. Absent on an old core (`false`).
+  /// read from the service manager. A portable core is a thread of the tray
+  /// host (or the Android Activity), so it always answers `false`. Absent on an
+  /// old core (`false`).
   #[serde(default)]
   pub autostart: bool,
   pub failures: u32,

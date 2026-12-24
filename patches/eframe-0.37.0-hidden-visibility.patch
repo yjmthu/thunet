@@ -1,7 +1,33 @@
---- a/src/native/glow_integration.rs
-+++ b/src/native/glow_integration.rs
-@@ -676,8 +676,14 @@
-             egui_winit::update_viewport_info(&mut viewport.info, &egui_ctx, window, false);
+--- a/src/native/epi_integration.rs
++++ b/src/native/epi_integration.rs
+@@ -301,6 +301,15 @@
+         self.close
+     }
+ 
++    /// Whether the root window is still waiting for its first painted frame.
++    ///
++    /// eframe creates the window hidden and only calls `window.set_visible(true)`
++    /// from [`Self::post_rendering`] after the first frame, so winit reports it as
++    /// hidden until then.
++    pub fn is_first_frame(&self) -> bool {
++        self.is_first_frame
++    }
++
+     pub fn on_window_event(
+         &mut self,
+         window: &winit::window::Window,
+--- a/src/native/wgpu_integration.rs
++++ b/src/native/wgpu_integration.rs
+@@ -633,6 +633,7 @@
+             shared,
+             pending_deltas,
+         } = self;
++        let first_frame = integration.is_first_frame();
+ 
+         let mut frame_timer = crate::stopwatch::Stopwatch::new();
+         frame_timer.start();
+@@ -682,8 +683,16 @@
+             egui_winit::update_viewport_info(info, &integration.egui_ctx, window, false);
  
              // A hidden window is not painted, since nothing would be shown — unless someone
 -            // wants the pixels anyway, e.g. to screenshot an app that is in the background:
@@ -11,13 +37,15 @@
 +            // `ViewportInfo::visible` knows only `minimized` and `occluded`; a window hidden
 +            // with `ViewportCommand::Visible(false)` is neither, and winit reports it through
 +            // `is_visible` alone. `None` means the platform cannot tell (Wayland), which
-+            // keeps the old answer.
-+            let window_visible = window.is_visible() != Some(false);
++            // keeps the old answer. The root window is created hidden and only shown after
++            // its first painted frame (`EpiIntegration::post_rendering`), so winit reports it
++            // as hidden until then: the first frame has to be allowed to paint.
++            let window_visible = window.is_visible() != Some(false) || first_frame;
 +            let is_visible = (window_visible && viewport.info.visible().unwrap_or(true))
                  || viewport
                      .actions_requested
                      .iter()
-@@ -1693,7 +1699,13 @@
+@@ -1190,7 +1199,13 @@
      let Some(viewport) = viewports.get(&viewport_id) else {
          return false;
      };
@@ -32,10 +60,19 @@
          return true;
      }
      viewports.values().any(|child| {
---- a/src/native/wgpu_integration.rs
-+++ b/src/native/wgpu_integration.rs
-@@ -682,8 +682,14 @@
-             egui_winit::update_viewport_info(info, &integration.egui_ctx, window, false);
+--- a/src/native/glow_integration.rs
++++ b/src/native/glow_integration.rs
+@@ -648,6 +648,8 @@
+         let mut frame_timer = crate::stopwatch::Stopwatch::new();
+         frame_timer.start();
+ 
++        let first_frame = self.integration.is_first_frame();
++
+         {
+             let glutin = self.glutin.borrow();
+             let viewport = &glutin.viewports[&viewport_id];
+@@ -676,8 +678,16 @@
+             egui_winit::update_viewport_info(&mut viewport.info, &egui_ctx, window, false);
  
              // A hidden window is not painted, since nothing would be shown — unless someone
 -            // wants the pixels anyway, e.g. to screenshot an app that is in the background:
@@ -45,13 +82,15 @@
 +            // `ViewportInfo::visible` knows only `minimized` and `occluded`; a window hidden
 +            // with `ViewportCommand::Visible(false)` is neither, and winit reports it through
 +            // `is_visible` alone. `None` means the platform cannot tell (Wayland), which
-+            // keeps the old answer.
-+            let window_visible = window.is_visible() != Some(false);
++            // keeps the old answer. The root window is created hidden and only shown after
++            // its first painted frame (`EpiIntegration::post_rendering`), so winit reports it
++            // as hidden until then: the first frame has to be allowed to paint.
++            let window_visible = window.is_visible() != Some(false) || first_frame;
 +            let is_visible = (window_visible && viewport.info.visible().unwrap_or(true))
                  || viewport
                      .actions_requested
                      .iter()
-@@ -1190,7 +1196,13 @@
+@@ -1693,7 +1703,13 @@
      let Some(viewport) = viewports.get(&viewport_id) else {
          return false;
      };

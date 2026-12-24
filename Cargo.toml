@@ -1,6 +1,6 @@
 [package]
 name = "thunet"
-version = "0.1.6"
+version = "0.1.7"
 edition = "2024"
 description = "Minimal THUnet / SRun3K portal client (login, logout, status)"
 license = "MIT"
@@ -58,6 +58,9 @@ ctrlc = "3.5"
 # Decodes `assets/turtle.png` (already in the tree through eframe, so enabling it
 # here adds no new crates; the `png` feature is all the icon needs).
 image = { version = "0.25", default-features = false, features = ["png"] }
+# The system CJK font is mapped read-only instead of read into a `Vec`, so the
+# glyphs the window never draws stay out of its private memory.
+memmap2 = "0.9"
 
 [profile.release]
 lto = true
@@ -147,8 +150,8 @@ auto-launch = "0.6.0"
 libc = "0.2"
 
 # `tray-icon` builds its Linux menu with gtk-rs, whose constructors panic unless
-# `gtk::init()` ran first. eframe/winit never initialises GTK, so the app has to
-# do it itself before creating the tray (see `ui::init_gtk`).
+# `gtk::init()` ran first. The tray host does it itself before creating the tray
+# (see `tray::init_gtk`).
 [target."cfg(target_os = \"linux\")".dependencies]
 gtk = "0.18"
 # GNOME on Wayland does not draw server-side decorations, and eframe turns off
@@ -158,6 +161,12 @@ gtk = "0.18"
 winit = { version = "0.30", default-features = false, features = [
   "wayland-csd-adwaita",
 ] }
+
+# The tray host pumps its tray/menu events through a winit event loop with no
+# window. Linux takes winit from the entry above; the other desktops need the
+# same direct dependency.
+[target."cfg(not(any(target_os = \"android\", target_os = \"linux\")))".dependencies]
+winit = "0.30"
 
 # eframe decides whether to paint from `ViewportInfo::visible()` (minimized or
 # occluded) and ignores `Window::is_visible()`, so a window hidden with

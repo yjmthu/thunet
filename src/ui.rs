@@ -1,12 +1,14 @@
-//! Tray icon + minimal egui window.
+//! Minimal egui window.
 //!
 //! The network work runs in the background core (`thunet core`, see
-//! [`crate::core`]); this process only renders the events it publishes. Closing
-//! the window therefore no longer drops the session, and the window never
-//! blocks on HTTP.
+//! [`crate::core`]); this process only renders the events it publishes. On the
+//! desktop it is a child of the tray host ([`crate::tray_host`]): the host owns
+//! the tray icon, the core link and the single-instance guard, and starts this
+//! window when Show is chosen. Closing the window therefore ends only the
+//! window process; the host stays alive with the session intact.
 //!
-//! `logic()` handles tray/menu/close events and keeps ticking even while the
-//! window is hidden (that is what eframe calls instead of `ui()` then).
+//! `logic()` handles core events and keeps the UI state current while the
+//! window is open.
 
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant};
@@ -20,7 +22,7 @@ use crate::i18n::{Lang, Texts};
 use crate::icons::{
   DeviceKind, app_fill, app_icon, back_arrow_image, close_button, color_for, device_kind,
   eye_closed_image, eye_open_image, gear_image, heading_icon, icon_button, icon_texture,
-  paint_copy_icon, paint_device_icon,
+  paint_arrow_icon, paint_copy_icon, paint_device_icon, status_dot,
 };
 use crate::ipc::Link;
 use crate::logline::{Level, Line};
@@ -29,7 +31,6 @@ use crate::proto::{
   ToastKind,
 };
 use crate::session::State;
-use crate::tray::{Action, Tray};
 
 /// What a private value looks like when privacy is on.
 ///
@@ -52,7 +53,7 @@ fn mask_for(value: &str) -> &'static str {
 
 /// The account and the addresses are private; the row label, the session
 /// traffic and the device types are not.
-fn private_value(value: &str, hidden: bool) -> &str {
+pub(crate) fn private_value(value: &str, hidden: bool) -> &str {
   if hidden && !value.is_empty() && value != NO_VALUE {
     mask_for(value)
   } else {
@@ -297,6 +298,27 @@ fn link_words(env: &LinkEnv, state: State, core_answered: bool, t: &Texts) -> Li
   }
 }
 
+/// The slice of [`link_words`] the tray host needs: the words for the tooltip
+/// and the palette for the icon.
+#[cfg(not(target_os = "android"))]
+pub(crate) struct TrayWords {
+  #[cfg_attr(not(windows), allow(dead_code))]
+  pub label: &'static str,
+  #[cfg_attr(not(windows), allow(dead_code))]
+  pub detail: &'static str,
+  pub palette: State,
+}
+
+#[cfg(not(target_os = "android"))]
+pub(crate) fn tray_words(env: &LinkEnv, state: State, core_answered: bool, t: &Texts) -> TrayWords {
+  let words = link_words(env, state, core_answered, t);
+  TrayWords {
+    label: words.label,
+    detail: words.detail,
+    palette: words.palette,
+  }
+}
+
 /// Advance the turtle's free-running walk by one frame, wrapping at the end
 /// of the track.
 ///
@@ -439,7 +461,7 @@ fn level_color(level: Level, visuals: &egui::Visuals) -> egui::Color32 {
 /// Alt-Tab. One string for all of them: the two modes keep separate state,
 /// credentials and endpoints, and a user running both has to be able to tell
 /// which one is asking.
-fn app_name() -> &'static str {
+pub(crate) fn app_name() -> &'static str {
   #[cfg(target_os = "android")]
   {
     // The app is always portable-like on Android; the marker would only
@@ -507,22 +529,6 @@ const LINK_RETRY: Duration = Duration::from_secs(2);
 /// connection that is refused immediately. Short enough that a manual restart
 /// is picked up without waiting out a full period.
 const STALE_RETRY: Duration = Duration::from_secs(5);
-
-/// Shortest interval between two tray bitmap writes.
-///
-/// The Linux backend exports the icon as a fresh PNG file and tells the shell
-/// where it is; the shell reads that file when the property changes. A read
-/// that lands after the next bitmap has replaced the file fails, and GNOME then
-/// draws its fallback glyph - three dots in the top bar - without retrying on
-/// its own. Spacing the writes makes that race impossible; a state that comes
-/// and goes inside the interval is coalesced away instead of written.
-const TRAY_MIN_GAP: Duration = Duration::from_millis(500);
-
-/// May the tray write a bitmap at `now`? `last` is when the previous one was
-/// written, so `None` (nothing written yet) is always due.
-fn tray_write_due(last: Option<Instant>, now: Instant) -> bool {
-  last.is_none_or(|at| now.saturating_duration_since(at) >= TRAY_MIN_GAP)
-}
 
 struct Toast {
   msg: String,
@@ -679,7 +685,7 @@ pub struct App {
   /// This process runs a portable core (`THUNET_STATE_DIR`), so the machine
   /// service is not its business: the settings page hides the autostart modes
   /// (all three register something with systemd / the SCM) and offers the one
-  /// entry a portable run can write instead - the login item for this window.
+  /// entry a portable run can write instead - the login item for the app.
   portable: bool,
   /// Whether that window entry is registered. The machine modes answer with
   /// `autostart_mode` instead; a portable run has no service, so this is its
@@ -693,24 +699,6 @@ pub struct App {
   env: LinkEnv,
   page: Page,
   toast: Option<Toast>,
-  /// Inert on Android. `available()` is false when the platform refused to
-  /// create an icon (no notification area, e.g. a validation sandbox): the app
-  /// then stays window-only, so closing quits instead of hiding and a hidden
-  /// start is not attempted.
-  tray: Tray,
-  /// Colour of the icon the shell accepted; `set_icon` rewrites a temp PNG and
-  /// re-announces the indicator, so it must only run on a change.
-  ///
-  /// A colour the shell refused is deliberately *not* recorded here: it stays
-  /// wanted, and the next tick tries it again.
-  tray_rgb: Option<[u8; 3]>,
-  /// The failed recolour has already been reported, so a retry loop does not
-  /// fill the log pane with the same line.
-  tray_warned: bool,
-  /// When the last bitmap was written; `None` before the first write. Writes
-  /// closer than [`TRAY_MIN_GAP`] wait, so the shell always reads a bitmap that
-  /// is not being replaced under it.
-  tray_wrote_at: Option<Instant>,
   /// The gear in front of *Settings*, built on first paint: the egui context
   /// does not exist yet when `App::new` runs.
   gear: Option<egui::TextureHandle>,
@@ -724,19 +712,10 @@ pub struct App {
   /// from the background looks like on Android, and logging it is what makes
   /// "the session survived being hidden" observable.
   was_focused: bool,
-  /// `--minimized`/`start_minimized`: the first painted frame must not be
-  /// left on screen (eframe shows the root window after it unconditionally).
-  hide_at_start: bool,
   /// The window has been placed once in this process. eframe is told not to
   /// persist a window position, so the first `logic` pass picks the centre of
   /// the monitor; afterwards the user's own drag is authoritative.
   centered: bool,
-  /// The root window is DWM-cloaked until the first real "show" request, so
-  /// eframe's forced first show never reaches the compositor.
-  cloaked: bool,
-  /// Mirrors the window state we asked the platform for. eframe does not track
-  /// visibility, so the app keeps its own idea of whether the window is up.
-  shown: bool,
   quitting: bool,
   quit_at: Option<Instant>,
   /// Start/Stop clicked on the status page, waiting for its outcome.
@@ -760,17 +739,12 @@ pub struct App {
   /// been completed by the link appearing or dropping.
   start_tx: Sender<(ServiceRequest, Result<(), String>)>,
   start_rx: Receiver<(ServiceRequest, Result<(), String>)>,
-  /// Executable a restart would launch (the file on disk, with the `(deleted)`
-  /// suffix removed), plus its stamp when this process started. The stamp is
-  /// what tells an upgrade apart from a stale copy at a fixed path.
-  exe_path: Option<std::path::PathBuf>,
-  exe_stamp: Option<(u64, std::time::SystemTime)>,
 }
 
 /// Build the auto-launch entry; `--minimized` is only passed when the user
-/// asked the app to start hidden. A portable window's entry also names the
-/// state directory it was started with.
-fn autostart_entry(minimized: bool, portable: bool) -> Option<Autostart> {
+/// asked the app to start hidden. A portable entry also names the state
+/// directory it was started with.
+pub(crate) fn autostart_entry(minimized: bool, portable: bool) -> Option<Autostart> {
   if portable {
     Autostart::portable(minimized, crate::config::dir())
   } else {
@@ -779,21 +753,13 @@ fn autostart_entry(minimized: bool, portable: bool) -> Option<Autostart> {
 }
 
 impl App {
-  pub fn new(cfg: Config, minimized: bool, font: Option<String>) -> Self {
-    // The root window already exists at this point (eframe creates it before
-    // calling the app creator) but has not been shown yet, so cloaking it here
-    // means the forced show after the first painted frame stays invisible.
-    if minimized {
-      cloak::set(true);
-    }
-
+  pub fn new(cfg: Config, font: Option<String>) -> Self {
     // Nothing starts a core at launch: connect if one already answers, and
     // keep retrying from `logic()` (see `ensure_link`) while the status page
     // offers *Start*.
     let link = crate::ipc::open();
     let lang = Lang::from_setting(&cfg.lang);
     let min_level = Level::from_setting(&cfg.log_level);
-    let t = lang.texts();
 
     // Portable is visible in the title and the tray tooltip: the two modes
     // keep separate state, credentials and endpoints, so the user has to be
@@ -802,73 +768,32 @@ impl App {
     // points at, and a second id would mean a second icon and a second set of
     // window rules.
     let portable = crate::ipc::portable();
-    let app_title = app_name();
-
-    // The autostart modes live in the settings page; the tray menu deliberately
-    // has no entry for them, because registering the service can raise a UAC
-    // prompt that should not be one stray click away.
-    let tray = Tray::new(app_title, t, app_fill(State::Unknown));
-    // Without a tray icon there is no way back into a hidden window, so an
-    // invisible start has to be cancelled and the window left on screen.
-    let start_hidden = minimized && tray.available();
-    if minimized && !tray.available() {
-      cloak::set(false);
-    }
 
     let autostart = autostart_entry(cfg.start_minimized, portable);
     let (start_tx, start_rx) = mpsc::channel();
-    let exe_path = crate::exe_path();
-    let exe_stamp = exe_path.as_deref().and_then(exe_stamp);
 
     // Surface where settings live; also proves the file exists on first run.
     let mut logs = vec![Line::info(format!(
       "config: {}",
       crate::config::path().display()
     ))];
-    // Portable: the core is a thread of this window, so it exists exactly as
-    // long as the window does. There is nothing to start, and starting it here
-    // is not the "a window must not resurrect a service" rule being broken -
-    // that rule is about the machine service, which portable mode never uses.
+    // Android has no tray host: the Activity process itself hosts the portable
+    // core. On the desktop the tray host owns it.
+    #[cfg(target_os = "android")]
     if portable {
       match crate::ipc::host_core() {
         Ok(()) => logs.push(Line::info("portable: the core runs in this window")),
         Err(e) => logs.push(Line::warn(format!("portable: {e}"))),
       }
     }
-    // The package (or `thunet service install`) provides the system unit; this
-    // is a no-op on both platforms and kept for portable builds.
-    match autostart.as_ref().map(Autostart::prepare_service) {
-      Some(Ok(true)) => logs.push(Line::debug("autostart: service entry installed")),
-      Some(Err(e)) => logs.push(Line::warn(format!("autostart: {e}"))),
-      _ => {}
-    }
-    // The tray entry has to name the executable that is installed now: an
-    // upgrade may have moved it, and a task pointing at the old file would
-    // simply fail at the next logon. Rewriting is a no-op when nothing is
-    // registered, which is also why a portable run may run it: its entry points
-    // into the bundle, and the bundle can be moved.
-    if let Some(Err(e)) = autostart.as_ref().map(Autostart::refresh_tray) {
-      logs.push(Line::warn(format!("autostart: {e}")));
-    }
-    // Read the mode after that: the settings page has to show what is actually
-    // registered, not what was requested.
+    // Read the mode: the settings page has to show what is actually registered,
+    // not what was requested.
     let autostart_mode = autostart.as_ref().map(Autostart::mode).unwrap_or(Mode::Off);
-    // A portable window has no service to ask about, so its switch is the
-    // window entry alone.
+    // A portable run has no service to ask about, so its switch is the login
+    // entry alone.
     let portable_autostart = portable && autostart.as_ref().is_some_and(Autostart::tray_enabled);
 
-    // The portal host belongs to the core now; `CoreInfo` carries it, and the
-    // first answer logs it once.
-    #[cfg(not(target_os = "android"))]
-    if !tray.available() {
-      logs.push(Line::warn(
-        "tray: unavailable, the window stays visible and closing quits",
-      ));
-    }
-    match font {
-      Some(path) => logs.push(Line::debug(format!("CJK font: {path}"))),
-      None => logs.push(Line::warn("no CJK font found; text may render as boxes")),
-    }
+    log_cjk_font(&mut logs, lang, font);
 
     Self {
       link,
@@ -940,22 +865,13 @@ impl App {
       autostart_mode,
       portable,
       portable_autostart,
-      tray,
-      tray_rgb: Some(color_for(State::Unknown)),
-      tray_warned: false,
-      // `Tray::new` has just written the first bitmap, so a state change in the
-      // first half second of the run waits like any other.
-      tray_wrote_at: Some(Instant::now()),
       gear: None,
       back_arrow: None,
       eye_open: None,
       eye_closed: None,
       started: false,
       was_focused: false,
-      hide_at_start: start_hidden,
       centered: false,
-      cloaked: start_hidden,
-      shown: !start_hidden,
       quitting: false,
       quit_at: None,
       service_request: None,
@@ -965,8 +881,6 @@ impl App {
       mode_rx: None,
       start_tx,
       start_rx,
-      exe_path,
-      exe_stamp,
     }
   }
 
@@ -1062,20 +976,22 @@ impl App {
   /// page's *Start* button, or the CLI. A window that respawned one on its own
   /// would make `systemctl stop` / `sc stop` look broken.
   fn ensure_link(&mut self) {
-    // A core this window hosts ends *inside* this process, and the connections
-    // it accepted cannot report EOF from there: both halves of the socket stay
-    // open until the other side lets go, and the core's read half only lets go
-    // after the frontend does. "Nothing is hosted any more" is the same fact
-    // seen from the hosting side, so use it instead of waiting for a hang-up
-    // that cannot happen. The stop may also have come from the CLI (`thunet
-    // service stop`), where this window has no pending request to key on: the
-    // pid of the core behind the link says whether it was this very process.
-    // A link to a *separate* core (`service start`) is left alone - that
-    // process exits and the reader sees an ordinary EOF.
+    // A core this process hosts (Android only; on the desktop the tray host
+    // owns it) ends *inside* this process, and the connections it accepted
+    // cannot report EOF from there: both halves of the socket stay open until
+    // the other side lets go, and the core's read half only lets go after the
+    // frontend does. "Nothing is hosted any more" is the same fact seen from
+    // the hosting side, so use it instead of waiting for a hang-up that cannot
+    // happen. The stop may also have come from the CLI (`thunet service stop`),
+    // where this window has no pending request to key on: the pid of the core
+    // behind the link says whether it was this very process. A link to a
+    // *separate* core is left alone - that process exits and the reader sees
+    // an ordinary EOF.
     let stop_pending = self
       .service_request
       .is_some_and(|(r, _)| r == ServiceRequest::Stop);
-    let hosted_gone = self.portable
+    let hosted_gone = cfg!(target_os = "android")
+      && self.portable
       && self.link.is_some()
       && !crate::ipc::hosted()
       && (stop_pending
@@ -1242,12 +1158,22 @@ impl App {
     names
   }
 
-  fn apply_lang_setting(&mut self, setting: &str) {
+  fn apply_lang_setting(&mut self, ctx: &egui::Context, setting: &str) {
+    let before = self.lang;
     self.cfg.lang = setting.to_string();
     self.lang = Lang::from_setting(setting);
-    let t = self.lang.texts();
-    self.tray.set_texts(t);
     self.send(Cmd::SetLang(self.lang));
+    // The tray host re-reads `config.json` for the menu texts, so the one
+    // owner of the setting is the file; the family tooltip does not need
+    // notice from here.
+    //
+    // The setting can change while the resolved language stays the same (auto
+    // and zh on a Chinese desktop); reinstalling the fonts then would also
+    // compare the mapped font byte by byte in `set_fonts`.
+    if self.lang != before {
+      let font = install_fonts(ctx, self.lang);
+      log_cjk_font(&mut self.logs, self.lang, font);
+    }
     if let Err(e) = self.cfg.save() {
       self.logs.push(Line::error(format!("config: {e}")));
     }
@@ -1554,7 +1480,7 @@ impl App {
     self.set_toast(format!("{label}: {state}"), ToastKind::Info);
   }
 
-  /// Register or remove the login entry that starts this portable window.
+  /// Register or remove the login entry that starts this portable setup.
   ///
   /// Only the window half: a portable run has no service to register.
   #[cfg_attr(target_os = "android", allow(dead_code))]
@@ -1687,45 +1613,47 @@ impl App {
     }
   }
 
-  fn show_window(&mut self, ctx: &egui::Context) {
-    if self.cloaked {
-      cloak::set(false);
-      self.cloaked = false;
-    }
-    self.shown = true;
-    // Showing the window is not a trigger, exactly like gaining the focus: the
-    // core keeps publishing the link and the verdict while the window is
-    // hidden, so the page is current when it comes back. Refreshing here reset
-    // the heartbeat and made the turtle restart its walk on every Show.
-    // A session that changed scale while the window was hidden (an unmapped
-    // window may keep the size it was last given) gets its fixed size back on
-    // the first pass after this.
-    self.applied_size = None;
-    // Undo the Wayland fallback in `hide_window`, which left it minimised.
+  /// Bring the window to the front when the tray host asks for it.
+  ///
+  /// The host only asks while this process is already running; when none is, it
+  /// starts a new one. Raising is not a trigger: the core keeps publishing
+  /// state on its own, so nothing is refreshed here.
+  fn raise_window(&mut self, ctx: &egui::Context) {
     ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
     ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
     ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
   }
 
-  fn hide_window(&mut self, ctx: &egui::Context) {
-    self.shown = false;
-    // winit cannot hide a Wayland toplevel ("Not possible on Wayland"), and
-    // `run_with` only forces X11 when `DISPLAY` exists. Without this fallback a
-    // pure-Wayland session would ignore *Hide window* and the close button and
-    // leave the window on screen; minimising is the closest thing the protocol
-    // offers.
-    if wayland_without_x11() {
-      ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-      return;
+  /// The *Start* / *Restart* click: register the start and let its outcome
+  /// arrive when a usable core answers.
+  fn start_core_click(&mut self, restart: bool) {
+    self.service_request = Some((ServiceRequest::Start, Instant::now()));
+    if crate::ipc::core_is_service() {
+      // Registering the start can block (a UAC prompt on Windows), so it
+      // happens off the UI thread.
+      let tx = self.start_tx.clone();
+      std::thread::spawn(move || {
+        let _ = tx.send((ServiceRequest::Start, crate::ipc::start_core(restart)));
+      });
+    } else {
+      #[cfg(target_os = "android")]
+      {
+        let _ = restart;
+        let tx = self.start_tx.clone();
+        std::thread::spawn(move || {
+          let _ = tx.send((ServiceRequest::Start, crate::ipc::start_core(false)));
+        });
+      }
+      #[cfg(not(target_os = "android"))]
+      {
+        // The core is a thread of the tray host, not of this window: ask the
+        // host to start it. The core answers on the link when it is up.
+        let _ = restart;
+        crate::single::request_core_start();
+      }
     }
-    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
   }
 
-  /// Tray *Quit* (and closing the window when there is no tray icon).
-  ///
-  /// This ends the frontend only, whatever the autostart mode says: the core
-  /// owns the session and keeps running. Stopping it is a separate, explicit
-  /// action — the status page's *Stop* button or `thunet service stop`.
   /// The service row's *Start* / *Stop* / *Restart* button.
   fn service_button(&mut self, ui: &mut egui::Ui, stale: bool, running: bool, label: &'static str) {
     // One request at a time: the outcome arrives when the link is up (start) or
@@ -1750,11 +1678,7 @@ impl App {
     )));
     if stale {
       // Treated like a start: the toast fires once a usable core answers.
-      self.service_request = Some((ServiceRequest::Start, Instant::now()));
-      let tx = self.start_tx.clone();
-      std::thread::spawn(move || {
-        let _ = tx.send((ServiceRequest::Start, crate::ipc::start_core(true)));
-      });
+      self.start_core_click(true);
     } else if running {
       self.service_request = Some((ServiceRequest::Stop, Instant::now()));
       let machine = self.link.as_ref().map_or(true, Link::is_machine);
@@ -1773,79 +1697,23 @@ impl App {
         self.send(Cmd::Shutdown);
       }
     } else {
-      // Registering the start can block, so it happens off the UI thread.
-      self.service_request = Some((ServiceRequest::Start, Instant::now()));
-      let tx = self.start_tx.clone();
-      std::thread::spawn(move || {
-        let _ = tx.send((ServiceRequest::Start, crate::ipc::start_core(false)));
-      });
+      self.start_core_click(false);
     }
   }
 
+  /// End this window process.
+  ///
+  /// The tray host keeps the session (and the machine core) alive; closing the
+  /// window ends only the process that draws it.
   fn quit(&mut self) {
     self.quitting = true;
     self.quit_at = Some(Instant::now());
   }
 
-  /// Words and colour for the state line, and for the tray icon with them.
-  ///
-  /// One helper because the two drifted apart: the window showed "online" for
-  /// a link that carries no portal session while the tray icon kept its grey.
+  /// Words and colour for the state line.
   fn state_display(&self, t: &Texts) -> (&'static str, [u8; 3]) {
     let words = link_words(&self.env, self.state, self.core_answered, t);
     (words.label, app_fill(words.palette))
-  }
-
-  /// Replace this process with a fresh launch of the executable on disk.
-  ///
-  /// Used when the service reports a newer build: this process still runs the
-  /// replaced image. The instance guard is released before the spawn so the
-  /// successor can become the primary instance; if the spawn fails, this
-  /// window keeps running (and takes the guard back) instead of leaving no
-  /// window at all.
-  fn restart(&mut self) {
-    let Some(exe) = self.exe_path.clone() else {
-      return;
-    };
-    let mut cmd = std::process::Command::new(exe);
-    if !self.shown {
-      // The user hid the window, not the app: come back in the tray.
-      cmd.arg("--minimized");
-    }
-    #[cfg(windows)]
-    {
-      use std::os::windows::process::CommandExt as _;
-      const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-      cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    crate::single::release();
-    match cmd.spawn() {
-      Ok(_) => {
-        // Skip destructors: the successor owns the guard now, and
-        // `Guard::drop` would delete the lock file it just created.
-        std::process::exit(0)
-      }
-      Err(e) => {
-        if let Some(guard) = crate::single::acquire() {
-          std::mem::forget(guard); // stay the primary instance
-        }
-        self.push_log(Line::error(format!(
-          "restart failed: {e}; staying on the old build"
-        )));
-      }
-    }
-  }
-
-  fn handle_menu(&mut self, ctx: &egui::Context) {
-    while let Some(action) = self.tray.poll() {
-      match action {
-        Action::Connect => self.send(Cmd::Connect),
-        Action::Disconnect => self.send(Cmd::Disconnect),
-        Action::Quit => self.quit(),
-        Action::Show => self.show_window(ctx),
-        Action::Hide => self.hide_window(ctx),
-      }
-    }
   }
 
   fn drain_events(&mut self) {
@@ -1893,17 +1761,10 @@ impl App {
         }
         Ev::Env(env) => self.env = env,
         Ev::Core(info) => {
-          // A newer build on the service side means the package was upgraded
-          // and this process still runs the replaced file; relaunch it. The
-          // checks in `should_restart` keep a manual stop/start (same build)
-          // and a stale copy (unchanged file) from restarting forever.
-          let file_changed = self.exe_path.as_deref().and_then(exe_stamp) != self.exe_stamp;
-          if !self.quitting && should_restart(info.build_epoch, own_build_epoch(), file_changed) {
-            self.push_log(Line::info(
-              "service runs a newer build; restarting this window to match",
-            ));
-            self.restart();
-          }
+          // Restarting the frontend on a newer build belongs to the tray host,
+          // which owns the instance guard and the window lifecycle; this
+          // process is replaced as part of that restart.
+          //
           // A half-finished upgrade leaves the old core running next to the new
           // window; say so once instead of showing mismatched numbers silently.
           if !self.core_version_warned && info.version != env!("CARGO_PKG_VERSION") {
@@ -1998,10 +1859,10 @@ impl App {
         let auto_connect = self.core.as_ref().is_some_and(|c| c.auto_connect);
         let credentials_ready =
           credential.is_some_and(|c| c.has_password && !c.username.is_empty());
-        // Portable mode hosts the core, so "not running" only means the user
-        // stopped the thread. The core is still ours, so the band names the
-        // thread; while the thread is starting the link has simply not been
-        // made yet, which is not a fault.
+        // On Android this process hosts the portable core, so the thread being
+        // up counts as an answer while the first link is still being made. On
+        // the desktop the tray host owns the core and the link is the only
+        // answer.
         let answered = self.core_answered || (self.portable && crate::ipc::hosted());
         let banners = page_banners(
           self.page,
@@ -2033,11 +1894,7 @@ impl App {
             // The line says only whether this machine is on the internet; what
             // that means for the portal session is the tooltip's job, so a
             // glance stays a glance.
-            let dot = ui.label(
-              egui::RichText::new("●")
-                .color(egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]))
-                .size(18.0),
-            );
+            let dot = status_dot(ui, egui::Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
             let text = ui.label(egui::RichText::new(label).size(18.0).strong());
             let detail = link_words(&self.env, self.state, self.core_answered, t).detail;
             if !detail.is_empty() {
@@ -2204,27 +2061,39 @@ impl App {
               };
               let height = ui.text_style_height(&egui::TextStyle::Body);
               let gap = 12.0;
-              let down = traffic_job(ui, "↓", down, ui.visuals().hyperlink_color);
-              let up = traffic_job(ui, "↑", up, ui.visuals().warn_fg_color);
+              let icon = 10.0;
+              let icon_gap = 4.0;
+              let down_color = ui.visuals().hyperlink_color;
+              let up_color = ui.visuals().warn_fg_color;
+              let down = traffic_job(ui, down);
+              let up = traffic_job(ui, up);
               let down = ui.ctx().fonts_mut(|f| f.layout_job(down));
               let up = ui.ctx().fonts_mut(|f| f.layout_job(up));
-              let width = down.size().x + gap + up.size().x;
+              let width = icon + icon_gap + down.size().x + gap + icon + icon_gap + up.size().x;
               ui.allocate_ui_with_layout(
                 egui::vec2(width, height),
                 egui::Layout::left_to_right(egui::Align::Center),
                 |ui| {
-                  ui.spacing_mut().item_spacing.x = gap;
+                  ui.spacing_mut().item_spacing.x = 0.0;
+                  let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(icon, height), egui::Sense::hover());
+                  paint_arrow_icon(ui.painter(), rect, false, down_color);
+                  ui.add_space(icon_gap);
                   ui.add(egui::Label::new(down));
+                  ui.add_space(gap);
+                  let (rect, _) =
+                    ui.allocate_exact_size(egui::vec2(icon, height), egui::Sense::hover());
+                  paint_arrow_icon(ui.painter(), rect, true, up_color);
+                  ui.add_space(icon_gap);
                   ui.add(egui::Label::new(up));
                 },
               );
               ui.end_row();
-              // The core is a separate process in service mode, so the row says
-              // whether one is answering and which version it runs, and the
-              // button beside it starts or stops it: like `thunet service stop`
-              // it never closes this window. In portable mode the core is a
-              // thread of this window - there is nothing to start, stop or
-              // restart - so the row only states where it lives.
+              // The row says whether a core is answering and which version it
+              // runs, and the button beside it starts or stops it: like
+              // `thunet service stop` it never closes this window. In service
+              // mode the core is a process of its own; in portable mode it is a
+              // thread of the tray host, which the button reaches the same way.
               let service = self
                 .core
                 .as_ref()
@@ -2234,21 +2103,12 @@ impl App {
               // protocol: it is alive, it just cannot serve this build.
               let stale = self.core_stale.is_some();
               let running = service.is_some() || self.core_answered || stale;
-              // The same row in both modes: the core is a process of its own in
-              // service mode and - unless this window hosts it - in portable mode
-              // too, where only a core this very process runs is a thread. The
-              // button is the same click either way: `service_button` stops a
-              // hosted core with `Cmd::Shutdown` and starts one by hosting it
-              // again.
+              // The same row in both modes: machine mode names the service, and
+              // portable mode names the core the tray host keeps. The button is
+              // the same click either way: Stop sends `Cmd::Shutdown` to the
+              // core and Start asks the tray host to host it again.
               let (row, words) = if self.portable {
-                (
-                  t.core_row,
-                  if crate::ipc::hosted() {
-                    (t.core_running, t.core_gone)
-                  } else {
-                    (t.service_running, t.service_gone)
-                  },
-                )
+                (t.core_row, (t.core_running, t.core_gone))
               } else {
                 (t.service, (t.service_running, t.service_gone))
               };
@@ -2385,7 +2245,7 @@ impl App {
               2 => "en",
               _ => "auto",
             };
-            self.apply_lang_setting(setting);
+            self.apply_lang_setting(ui.ctx(), setting);
           }
           if self.min_level != before_level {
             self.cfg.log_level = self.min_level.setting().to_string();
@@ -5025,8 +4885,8 @@ mod tests {
       ),
       vec![(BannerTone::Error, t.service_down.to_string())]
     );
-    // The same state in a portable window names the thread it runs there: there
-    // is no service to report.
+    // The same state in a portable setup names the core itself: there is no
+    // service to report.
     assert_eq!(
       page_banners(
         Page::Status,
@@ -5706,41 +5566,6 @@ mod tests {
     );
   }
 
-  #[test]
-  fn only_a_newer_core_build_restarts_the_window() {
-    // Same build (manual stop/start, plain restart): leave the window alone.
-    assert!(!should_restart(100, 100, true));
-    // A newer core whose file was replaced by an upgrade: restart once.
-    assert!(should_restart(200, 100, true));
-    // The file did not change, so a restart would run the same old binary.
-    assert!(!should_restart(200, 100, false));
-    // An older core, and one that predates the stamp.
-    assert!(!should_restart(100, 200, true));
-    assert!(!should_restart(0, 200, true));
-    assert!(!should_restart(200, 0, true));
-  }
-
-  /// Two tray writes closer than the shell's read are what leaves GNOME on its
-  /// placeholder glyph, so the second one waits instead of racing the first.
-  #[test]
-  fn tray_writes_are_spaced_by_the_minimum_gap() {
-    let base = Instant::now();
-    assert!(tray_write_due(None, base), "the first write is always due");
-    assert!(
-      !tray_write_due(Some(base), base),
-      "a write in the same instant must wait"
-    );
-    assert!(!tray_write_due(
-      Some(base),
-      base + TRAY_MIN_GAP - Duration::from_millis(1)
-    ));
-    assert!(tray_write_due(Some(base), base + TRAY_MIN_GAP));
-    assert!(tray_write_due(
-      Some(base),
-      base + TRAY_MIN_GAP + Duration::from_secs(3)
-    ));
-  }
-
   /// A core that stopped must not leave the window claiming a live connection:
   /// the last probe's "no portal" verdict describes a link, not the present.
   #[test]
@@ -6193,14 +6018,6 @@ impl eframe::App for App {
       ctx.all_styles_mut(|style| style.spacing.tooltip_width = tooltip);
     }
 
-    // GTK delivers the appindicator menu callbacks through its own event loop,
-    // but eframe owns the main loop here. Pump GTK every pass, otherwise menu
-    // clicks are queued forever and never reach `handle_menu`.
-    #[cfg(target_os = "linux")]
-    while gtk::events_pending() {
-      gtk::main_iteration_do(false);
-    }
-
     // A mode change may have been waiting for a UAC prompt; its result is due
     // regardless of what else happens this frame.
     self.pump_mode_request();
@@ -6231,62 +6048,28 @@ impl eframe::App for App {
     if !self.started {
       self.started = true;
       // Started visible: make sure the window is not left behind the app that
-      // was on screen (the usual case when an installer launches it).
-      if self.shown {
-        foreground::raise(crate::shortcut::APP_TITLE);
-      }
+      // was on screen (the usual case when the tray host starts it).
+      foreground::raise(app_name());
       // The worker reads `auto_connect` itself on startup.
       if let Some(start) = STARTED.get() {
         self.push_log(Line::debug(format!(
-          "startup: {} ms to tray",
+          "startup: {} ms",
           start.elapsed().as_millis()
         )));
       }
     }
 
-    // eframe always calls `Window::set_visible(true)` after the first painted
-    // frame, ignoring `ViewportBuilder::with_visible(false)` (its viewport info
-    // does not track visibility). So when the app was asked to start in the
-    // tray, hide the window again in the same event-loop pass: the commands
-    // sent from `logic` are applied *after* that forced show, before the
-    // desktop compositor gets a chance to put the window on screen.
-    if self.hide_at_start {
-      self.hide_at_start = false;
-      self.hide_window(ctx);
+    // The tray host asks for the window to come forward when Show is chosen
+    // while this process is already running.
+    #[cfg(not(target_os = "android"))]
+    if crate::single::window_show_requested() {
+      self.raise_window(ctx);
     }
 
-    // A second launch rings the doorbell instead of calling `ShowWindow` on
-    // our window (which would desynchronise winit's cached visibility).
-    if crate::single::show_requested() {
-      self.show_window(ctx);
-    }
-
-    // eframe runs no `ui` pass while the window is hidden or minimized, and a
-    // remote desktop session switches its scale factor exactly then: the
-    // client connects after the session (and this window) already exist. The
-    // client area still has to follow the points it is fixed to, so the hidden
-    // case applies the size here. While the window paints, `ui` does it after
-    // the banner has been measured, which needs the painted height.
-    if !self.shown {
-      self.sync_window_height(ctx);
-    }
-
-    // The machine-wide request reaches windows in other sessions, and unlike
-    // the per-user doorbell below it does not need a core to relay it. Portable
-    // windows are left alone by an uninstall, so they never look. It is checked
-    // first because an installer rings both: the answer — this window's state —
-    // has to leave before the doorbell ends the process. It says nothing when
-    // the sender is gone, which is why the doorbell below still runs.
-    if !self.quitting
-      && !crate::ipc::portable()
-      && crate::single::machine_quit_requested(!self.shown)
-    {
-      self.quit();
-    }
-
-    // An installer (or `thunet quit`) asks for a real exit, not the tray's
-    // hide-on-close: it needs the image gone before it replaces the file.
-    if !self.quitting && crate::single::quit_requested() {
+    // Hide in the tray menu and a host quit both close this window process;
+    // the host itself stays in the tray (or ends, for quit).
+    #[cfg(not(target_os = "android"))]
+    if !self.quitting && crate::single::window_close_requested() {
       self.quit();
     }
 
@@ -6430,7 +6213,6 @@ impl eframe::App for App {
       self.send(Cmd::CoreInfo);
     }
 
-    self.handle_menu(ctx);
     self.drain_events();
 
     if self
@@ -6442,17 +6224,10 @@ impl eframe::App for App {
       self.toast = None;
     }
 
-    if ctx.input(|i| i.viewport().close_requested()) {
-      if self.quitting {
-        // Programmatic close from the tray "Quit" item: let it through.
-      } else if self.tray.available() {
-        // Closing the window only hides it to the tray.
-        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        self.hide_window(ctx);
-      } else {
-        // No tray icon: hiding would leave the app unreachable, so close quits.
-        self.quit();
-      }
+    if ctx.input(|i| i.viewport().close_requested()) && !self.quitting {
+      // Closing the window only hides the app: the tray host is what stays
+      // running, and Show starts a fresh window process.
+      self.quit();
     }
     if self.quitting {
       ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -6462,90 +6237,13 @@ impl eframe::App for App {
         .map(|t| t.elapsed() > Duration::from_millis(1500))
         .unwrap_or(false)
       {
-        // `process::exit` skips `Guard::drop`; remove the Unix lock file first
-        // so the next launch does not have to reap it by pid.
-        crate::single::release();
         std::process::exit(0);
       }
     }
 
-    // Keep ticking while hidden so tray clicks are still processed. The icon
-    // (and, on Windows, the tooltip) come from the same words as the window's
-    // state line.
-    let t = self.t();
-    // `label` feeds the tooltip below only, and that is Windows-only.
-    #[cfg_attr(not(windows), allow(unused_variables))]
-    let (label, rgb) = self.state_display(t);
-    // `tray_rgb` holds the colour the shell accepted, so a refusal leaves the
-    // wanted one pending and the next tick tries again. This is what recovers
-    // from a notification area that was being rebuilt (resume, an explorer
-    // restart) when the state changed - the case where the icon used to stay
-    // grey while the tooltip said Online, with no way back until the state
-    // happened to change again.
-    //
-    // Two writes closer together than `TRAY_MIN_GAP` are coalesced, because the
-    // shell reads the bitmap we announce and a read that lands while the next
-    // one replaces it fails: GNOME then keeps its own placeholder (the three
-    // dots) and never retries. The wanted colour is recomputed every tick, so
-    // a state that comes and goes inside the window is never written at all,
-    // and the latest one is the one that lands. Retrying a *refusal* every tick
-    // is still safe: no bitmap was written, so nothing can race.
-    let now = Instant::now();
-    let spaced = tray_write_due(self.tray_wrote_at, now);
-    if spaced && self.tray_rgb != Some(rgb) {
-      match self.tray.set_color(rgb) {
-        Ok(()) => {
-          self.tray_rgb = Some(rgb);
-          self.tray_wrote_at = Some(now);
-          self.tray_warned = false;
-        }
-        Err(e) => {
-          if !self.tray_warned {
-            self.tray_warned = true;
-            self.push_log(Line::warn(format!("tray: cannot recolour ({e}); retrying")));
-          }
-        }
-      }
-    }
-    // The tooltip is set on every tick on purpose, and is not cached: an
-    // unconditional write is what lets it recover from the same shell hiccup
-    // without state of its own. It rides the same tick as the turtle.
-    #[cfg(windows)]
-    {
-      // The same two words as the status line, plus the detail it keeps for the
-      // tooltip, plus the address while a session is up.
-      let detail = link_words(&self.env, self.state, self.core_answered, t).detail;
-      let mut tip = format!("{} · {label}", app_name());
-      if !detail.is_empty() {
-        tip.push_str(" · ");
-        tip.push_str(detail);
-      }
-      if self.state == State::LoggedIn {
-        if let Some(ip4) = self.info.ip4 {
-          tip.push_str(" · ");
-          let ip4 = ip4.to_string();
-          tip.push_str(&dash(private_value(&ip4, self.cfg.privacy)));
-        }
-      }
-      self.tray.set_tooltip(&tip);
-    }
-    // The tray menu speaks the same rules as the two buttons: a login where one
-    // is the thing to do, a logout where a session of the portal's exists.
-    self.tray.set_enabled(
-      self.state != State::LoggedIn && self.env.login_possible(),
-      self.env.logout_possible(self.state),
-    );
-
-    // When hidden, wake up often enough to pick up a second launch quickly.
     // The turtle walks a short track, so the status page needs a finer tick
-    // than the rest of the window.
-    let tick = if !self.shown {
-      200
-    } else if self.page == Page::Status {
-      60
-    } else {
-      500
-    };
+    // than the settings page.
+    let tick = if self.page == Page::Status { 60 } else { 500 };
     ctx.request_repaint_after(Duration::from_millis(tick));
   }
 
@@ -6597,47 +6295,21 @@ fn build_version() -> String {
   )
 }
 
-/// Build stamp of this process (see `build.rs`), seconds since the epoch.
-fn own_build_epoch() -> u64 {
-  env!("THUNET_BUILD_EPOCH").parse().unwrap_or(0)
-}
-
-/// (size, mtime) of the executable a restart would exec.
-fn exe_stamp(path: &std::path::Path) -> Option<(u64, std::time::SystemTime)> {
-  let meta = std::fs::metadata(path).ok()?;
-  Some((meta.len(), meta.modified().ok()?))
-}
-
-/// Should this window replace itself with the file on disk?
-///
-/// All three conditions matter:
-/// * the service must report a *newer* build: an equal one is a manual
-///   stop/start or a plain restart and must leave the window alone, and a
-///   merely different one could bounce against an older service forever;
-/// * the stamp must be known (`0` is a core built before this field existed);
-/// * the file this process would exec must have changed since it started,
-///   otherwise a stale copy at a fixed path (a portable install next to a
-///   newer system service) would restart itself forever.
-fn should_restart(core_epoch: u64, own_epoch: u64, file_changed: bool) -> bool {
-  file_changed && core_epoch > 0 && own_epoch > 0 && core_epoch > own_epoch
-}
-
 /// Right half of the settings footer: what the build time actually is.
 fn build_time_label(t: &Texts) -> String {
   format!("{} · {} {}", build_profile(), t.built, build_time())
 }
 
-/// One direction of the session traffic.
+/// One direction of the session traffic: the number alone.
 ///
-/// The arrow carries the direction colour and the number stays in the body
-/// colour. Each direction is a separate label on purpose: a single label made
-/// a double-click select both numbers, and the user cannot copy one side alone.
-fn traffic_job(
-  ui: &egui::Ui,
-  arrow: &str,
-  bytes: Option<u64>,
-  arrow_color: egui::Color32,
-) -> egui::text::LayoutJob {
+/// The direction arrow is a painted icon beside this label, not a `↑`/`↓`
+/// character: the bundled proportional fonts have neither glyph, so in the
+/// English interface (which loads no CJK fallback) both were tofu boxes. The
+/// number stays in the body colour, while the arrow beside it carries the
+/// direction colour. Each direction is a separate label on purpose: a single
+/// label made a double-click select both numbers, and the user cannot copy one
+/// side alone.
+fn traffic_job(ui: &egui::Ui, bytes: Option<u64>) -> egui::text::LayoutJob {
   let body = egui::TextStyle::Body.resolve(ui.style());
   let mut job = egui::text::LayoutJob::default();
   let text_format = |font: egui::FontId, color: egui::Color32| egui::TextFormat {
@@ -6645,13 +6317,12 @@ fn traffic_job(
     color,
     ..Default::default()
   };
-  job.append(arrow, 0.0, text_format(body.clone(), arrow_color));
   // `None` is a session the portal does not report. The unit stays so the
   // count still reads as a byte count, one the portal has not filled in. The
   // placeholder itself takes the monospace font the other empty cells use -
   // the account, the link and the address rows are all monospace, and the body
   // font's shorter hyphen read as a second, different dash beside them. A
-  // number the portal did report keeps the body font, like the arrows.
+  // number the portal did report keeps the body font.
   let (amount, font) = match bytes {
     Some(n) => (human(n), body),
     None => (
@@ -6659,11 +6330,7 @@ fn traffic_job(
       egui::TextStyle::Monospace.resolve(ui.style()),
     ),
   };
-  job.append(
-    &format!(" {amount}"),
-    0.0,
-    text_format(font, ui.visuals().text_color()),
-  );
+  job.append(&amount, 0.0, text_format(font, ui.visuals().text_color()));
   job
 }
 
@@ -6764,23 +6431,35 @@ fn paint_toast(ctx: &egui::Context, toast: Option<&Toast>) {
 /// egui's bundled fonts have no CJK glyphs, so Chinese text renders as boxes.
 /// Append the first available system CJK font as a fallback (latin text still
 /// uses the default font because this is appended, not prepended).
+///
+/// Only the Chinese interface needs the fallback: English text (and the log,
+/// which is always English) never reaches a CJK glyph, so an English window
+/// installs the bundled fonts alone and leaves the CJK font unmapped.
+fn install_fonts(ctx: &egui::Context, lang: Lang) -> Option<String> {
+  if lang != Lang::Zh {
+    ctx.set_fonts(egui::FontDefinitions::default());
+    return None;
+  }
+  install_cjk_font(ctx)
+}
+
 #[cfg(target_os = "linux")]
-fn install_fonts(ctx: &egui::Context) -> Option<String> {
-  // Linux asks fontconfig, which knows where each distribution installs its
-  // fonts; a path list can never name every distribution's directory.
-  let path = fontconfig_cjk_font()?;
-  if load_cjk_font(ctx, &path) {
+fn install_cjk_font(ctx: &egui::Context) -> Option<String> {
+  // Linux asks fontconfig for the desktop's default sans-serif Chinese face,
+  // file and TTC face index both: `fc-list` returned faces in whatever order
+  // the system listed them (Noto Serif on this machine), and always used face
+  // 0 (the Japanese face of a CJK collection). `fc-match` follows the
+  // desktop's font settings and names the simplified-Chinese face.
+  let (path, index) = fontconfig_cjk_font()?;
+  if load_cjk_font(ctx, &path, index) {
     Some(path)
   } else {
     None
   }
 }
 
-/// egui's bundled fonts have no CJK glyphs, so Chinese text renders as boxes.
-/// Append the first available system CJK font as a fallback (latin text still
-/// uses the default font because this is appended, not prepended).
 #[cfg(not(target_os = "linux"))]
-fn install_fonts(ctx: &egui::Context) -> Option<String> {
+fn install_cjk_font(ctx: &egui::Context) -> Option<String> {
   const CANDIDATES: &[&str] = &[
     // Windows
     "C:/Windows/Fonts/msyh.ttc", // Microsoft YaHei
@@ -6796,22 +6475,43 @@ fn install_fonts(ctx: &egui::Context) -> Option<String> {
   ];
 
   for path in CANDIDATES {
-    if load_cjk_font(ctx, path) {
+    if load_cjk_font(ctx, path, 0) {
       return Some((*path).to_owned());
     }
   }
   None
 }
 
-/// Read `path` and append it as the `cjk` fallback font to both families.
-fn load_cjk_font(ctx: &egui::Context, path: &str) -> bool {
-  let Ok(bytes) = std::fs::read(path) else {
+/// Record the CJK fallback the window installed, or that there was none.
+/// English needs no fallback, so its absence is only worth a warning there.
+fn log_cjk_font(logs: &mut Vec<Line>, lang: Lang, font: Option<String>) {
+  if let Some(path) = font {
+    logs.push(Line::debug(format!("CJK font: {path}")));
+  } else if lang == Lang::Zh {
+    logs.push(Line::warn("no CJK font found; text may render as boxes"));
+  }
+}
+
+/// Map `path` read-only and append its face `index` as the `cjk` fallback font
+/// to both families.
+///
+/// The font is mapped rather than read into a `Vec`: the rasteriser reads only
+/// the tables and glyph outlines it draws, so the unused part of a CJK font
+/// (tens of megabytes) never becomes private memory.
+fn load_cjk_font(ctx: &egui::Context, path: &str, index: u32) -> bool {
+  let Ok(file) = std::fs::File::open(path) else {
     return false;
   };
+  // SAFETY: a system font is a read-only file that is not rewritten or
+  // truncated while the window runs, and the mapping is read-only too.
+  let Ok(map) = (unsafe { memmap2::Mmap::map(&file) }) else {
+    return false;
+  };
+  let blob: std::sync::Arc<dyn AsRef<[u8]> + Send + Sync> = std::sync::Arc::new(map);
   let mut fonts = egui::FontDefinitions::default();
   fonts.font_data.insert(
     "cjk".to_owned(),
-    std::sync::Arc::new(egui::FontData::from_owned(bytes)),
+    std::sync::Arc::new(egui::FontData::from_blob(blob, index)),
   );
   for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
     fonts
@@ -6824,87 +6524,38 @@ fn load_cjk_font(ctx: &egui::Context, path: &str) -> bool {
   true
 }
 
-/// Ask fontconfig for an installed Chinese font.
+/// Ask fontconfig for the default sans-serif Chinese face: file and the face
+/// index inside a collection.
 ///
-/// `fc-list` rather than `fc-match`: `fc-match` always answers, even with a
-/// Latin-only face when no CJK font is installed, while `fc-list :lang=zh-cn`
-/// only prints fonts that declare Chinese coverage. Spawning the tool keeps
+/// `fc-match` rather than `fc-list`: `fc-match` follows the desktop's font
+/// preferences and names the face (`Noto Sans CJK SC` rather than whichever
+/// file and face happened to be listed first), while `fc-list` prints every
+/// face in an order that varies by system. `fc-match` always answers, even
+/// with a Latin-only face when no Chinese font is installed, so the language
+/// list it reports is checked for Chinese coverage. Spawning the tool keeps
 /// this free of a link-time libfontconfig dependency and runs once at startup.
 #[cfg(target_os = "linux")]
-fn fontconfig_cjk_font() -> Option<String> {
-  let output = std::process::Command::new("fc-list")
-    .args([":lang=zh-cn", "-f", "%{file}\n"])
+fn fontconfig_cjk_font() -> Option<(String, u32)> {
+  let output = std::process::Command::new("fc-match")
+    .args([
+      "-f",
+      "%{file}\n%{index}\n%{lang}\n",
+      "sans-serif:lang=zh-cn:style=Regular",
+    ])
     .output()
     .ok()?;
   if !output.status.success() {
     return None;
   }
   let listing = String::from_utf8(output.stdout).ok()?;
-  let paths: Vec<&str> = listing
-    .lines()
-    .map(str::trim)
-    .filter(|line| !line.is_empty())
-    .collect();
-  // Prefer the Regular face when the family ships several weights.
-  let chosen = paths
-    .iter()
-    .find(|path| path.contains("Regular"))
-    .or_else(|| paths.first())?;
-  Some((*chosen).to_owned())
-}
-
-/// Keeps the window out of the compositor while the app is supposed to live in
-/// the tray only.
-///
-/// eframe shows the root window right after painting its first frame (its
-/// viewport info never tracks visibility), and only then applies the
-/// `Visible(false)` command sent from `logic`. Skipping that show entirely is
-/// not possible through egui, so on Windows the window is cloaked instead:
-/// it can still be "shown", but the desktop compositor never draws it.
-#[cfg(windows)]
-mod cloak {
-  use windows_sys::Win32::Foundation::HWND;
-  use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
-  use windows_sys::Win32::System::Threading::GetCurrentProcessId;
-  use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId};
-
-  fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
+  let mut lines = listing.lines();
+  let path = lines.next()?.trim();
+  let index: u32 = lines.next()?.trim().parse().ok()?;
+  let langs = lines.next().unwrap_or("");
+  if path.is_empty() || !langs.split('|').any(|l| l.starts_with("zh")) {
+    return None;
   }
-
-  /// Our own top-level window (there is only one per process).
-  fn hwnd() -> Option<HWND> {
-    let title = wide("THUnet");
-    // SAFETY: plain Win32 queries on a title we own.
-    unsafe {
-      let h = FindWindowW(std::ptr::null(), title.as_ptr());
-      if h.is_null() {
-        return None;
-      }
-      let mut pid = 0u32;
-      GetWindowThreadProcessId(h, &mut pid);
-      (pid == GetCurrentProcessId()).then_some(h)
-    }
-  }
-
-  pub fn set(cloaked: bool) {
-    let Some(h) = hwnd() else { return };
-    let value: i32 = i32::from(cloaked);
-    // SAFETY: `value` is a BOOL, which is what DWMWA_CLOAK expects.
-    unsafe {
-      DwmSetWindowAttribute(
-        h,
-        DWMWA_CLOAK as u32,
-        (&value as *const i32).cast(),
-        size_of::<i32>() as u32,
-      );
-    }
-  }
-}
-
-#[cfg(not(windows))]
-mod cloak {
-  pub fn set(_cloaked: bool) {}
+  Some((path.to_owned(), index))
 }
 
 /// Windows keeps the foreground with the process that owns the last input
@@ -6958,26 +6609,8 @@ mod foreground {
   pub fn raise(_title: &str) {}
 }
 
-/// Entry time of `run`, for the "startup: N ms to tray" log line.
+/// Entry time of `run`, for the "startup: N ms" log line.
 static STARTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-
-/// Is this a Wayland session with no XWayland behind it?
-///
-/// `run_with` asks for X11 whenever `DISPLAY` is set, and hides the window by
-/// hiding the toplevel; winit cannot do that on Wayland, so the sessions that
-/// end up here need the minimising fallback instead.
-fn wayland_without_x11() -> bool {
-  #[cfg(target_os = "linux")]
-  {
-    let forced = std::env::var("THUNET_UNIX_BACKEND").is_ok_and(|v| v == "wayland");
-    (forced || std::env::var_os("DISPLAY").is_none())
-      && std::env::var_os("WAYLAND_DISPLAY").is_some()
-  }
-  #[cfg(not(target_os = "linux"))]
-  {
-    false
-  }
-}
 
 /// Linux prefers wgpu (Vulkan): the NVIDIA OpenGL driver (glow/GLX) leaks
 /// memory on every painted frame. The other desktops keep OpenGL first for its
@@ -6999,16 +6632,16 @@ type AndroidApp = winit::platform::android::activity::AndroidApp;
 type AndroidApp = ();
 
 #[cfg(target_os = "android")]
-pub fn run(cfg: Config, minimized: bool, android_app: AndroidApp) -> Result<(), String> {
-  run_all(cfg, minimized, android_app)
+pub fn run(cfg: Config, android_app: AndroidApp) -> Result<(), String> {
+  run_all(cfg, android_app)
 }
 
 #[cfg(not(target_os = "android"))]
-pub fn run(cfg: Config, minimized: bool) -> Result<(), String> {
-  run_all(cfg, minimized, ())
+pub fn run(cfg: Config) -> Result<(), String> {
+  run_all(cfg, ())
 }
 
-fn run_all(cfg: Config, minimized: bool, android_app: AndroidApp) -> Result<(), String> {
+fn run_all(cfg: Config, android_app: AndroidApp) -> Result<(), String> {
   STARTED.get_or_init(Instant::now);
   #[cfg(windows)]
   if crate::ipc::portable() {
@@ -7026,7 +6659,7 @@ fn run_all(cfg: Config, minimized: bool, android_app: AndroidApp) -> Result<(), 
   };
   let mut last = String::from("no renderer available");
   for renderer in attempts {
-    match run_with(cfg.clone(), minimized, *renderer, android_app.clone()) {
+    match run_with(cfg.clone(), *renderer, android_app.clone()) {
       Ok(()) => return Ok(()),
       Err(e) => last = format!("{}: {e}", renderer_name(renderer)),
     }
@@ -7041,22 +6674,6 @@ fn renderer_name(renderer: &eframe::Renderer) -> &'static str {
     #[cfg(not(target_os = "android"))]
     eframe::Renderer::Wgpu => "wgpu",
   }
-}
-
-/// Linux only: initialise GTK before `tray-icon` creates its menu.
-///
-/// `tray-icon` builds the appindicator menu with gtk-rs, and every gtk-rs
-/// constructor asserts that `gtk::init()` already ran on the main thread.
-/// eframe uses winit only and never touches GTK, so without this the app
-/// panicked at startup with "GTK has not been initialized".
-#[cfg(target_os = "linux")]
-fn init_gtk() -> Result<(), String> {
-  gtk::init().map_err(|e| format!("gtk: {e}"))
-}
-
-#[cfg(not(target_os = "linux"))]
-fn init_gtk() -> Result<(), String> {
-  Ok(())
 }
 
 /// Give the portable window its own taskbar identity.
@@ -7078,13 +6695,11 @@ fn set_portable_app_id() {
 
 fn run_with(
   cfg: Config,
-  minimized: bool,
   renderer: eframe::Renderer,
   android_app: AndroidApp,
 ) -> Result<(), String> {
   #[allow(unused_mut)]
   let mut viewport = egui::ViewportBuilder::default()
-    .with_visible(!minimized)
     .with_icon(std::sync::Arc::new(app_icon()))
     .with_title(app_name());
   // Android sizes the window to the screen; an inner size and a non-resizable
@@ -7115,13 +6730,10 @@ fn run_with(
     let _ = android_app;
   }
 
-  // Wayland cannot hide a toplevel: winit's `set_visible` is a no-op there
-  // ("Not possible on Wayland"), so *Hide window* and closing the window to the
-  // tray would leave it on screen, and only minimise-to-taskbar works. XWayland
-  // supports both, and GNOME draws its normal server-side title bar for X11
-  // clients. Prefer it whenever a display is available; a pure Wayland session
-  // still falls back to the adwaita client-side decorations.
-  // `THUNET_UNIX_BACKEND=wayland` opts out.
+  // XWayland is the windowing path this app has been tuned on (server-side
+  // title bar, fixed sizes under a compositor): prefer it whenever a display is
+  // available; a pure Wayland session still falls back to the adwaita
+  // client-side decorations. `THUNET_UNIX_BACKEND=wayland` opts out.
   #[cfg(target_os = "linux")]
   {
     let have_x11 = std::env::var_os("DISPLAY").is_some();
@@ -7134,19 +6746,17 @@ fn run_with(
     }
   }
 
+  let lang = Lang::from_setting(&cfg.lang);
   eframe::run_native(
     "THUnet",
     options,
     Box::new(move |cc| {
-      // Must happen before `App::new`, which builds the tray menu.
-      init_gtk().map_err(std::io::Error::other)?;
-      // Also before the first frame, so `auto` starts on the desktop's theme
-      // instead of drawing one frame dark and switching afterwards.
+      // Before the first frame, so `auto` starts on the desktop's theme instead
+      // of drawing one frame dark and switching afterwards.
       crate::theme::watch(cc.egui_ctx.clone());
-      let font = install_fonts(&cc.egui_ctx);
-      crate::tray::install_events(&cc.egui_ctx);
+      let font = install_fonts(&cc.egui_ctx, lang);
       cc.egui_ctx.add_plugin(LogCopyClick::default());
-      Ok(Box::new(App::new(cfg, minimized, font)))
+      Ok(Box::new(App::new(cfg, font)))
     }),
   )
   .map_err(|e| e.to_string())

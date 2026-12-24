@@ -80,7 +80,7 @@
 | `网络` | 承载本机默认路由的那条链路：`以太网` / `WLAN` / `移动数据`（安卓蜂窝） / `USB 共享`（电脑通过 USB 使用手机的网络），完全没有默认路由时显示 `-`，和这一列里其他「没有值」的单元格用同一个占位符；门户报了服务名时，链路后面跟一个不显眼的标签（比链路种类淡一档的颜色）：`Tsinghua-Secure`（802.1X，会话归操作系统）、`Tsinghua-IPv4`、`Tsinghua-IPv6`、`Tsinghua`，有线网则是接入策略（如 `PermitALL`）。`tsinghua-secure_new` 这类部署后缀会被去掉，免得一次改名看上去像换了一项服务；原始值在悬停时显示。同时插网线和连 Wi-Fi 时，链路说的是系统实际走的那条——会话忽然“一会儿在线一会儿离线”时先看这一行 |
 | `IPv4` / `IPv6` | 本机在当前网络上持有的地址，各带一个**复制**按钮：门户有会话时显示门户报的地址，否则显示当前链路自己的地址（移动数据、其他 Wi-Fi，或还没登录的校园网）。完全没有链路时显示 `-`。IPv6 一格只显示本机自己持有的地址（链路本地 `fe80::` 不算），也从不引用门户的说法——门户只认 IPv4：即使 `网络` 一行写着 `v4+v6`，这一格仍可能是空的，因为那一行数的是内核有没有对应路由。常见原因是 Linux 上的连接被配置成忽略 IPv6，见 [IPv6 一行是空的](#ipv6-一行是空的) |
 | `本次流量` | 本次会话的下载 / 上传字节数，形如 `↓ 1.2 GB` / `↑ 3.4 MB`。门户对本机地址没有会话时两个数字都未知，两个计数显示 `↓ - B` / `↑ - B`：箭头和单位保留，这一行的形状不变，也不会声称有一个没走过字节的会话 |
-| `后台服务` | 是否有 core 在应答，以及它的版本和运行时长；core 一停（例如 `thunet service stop`）就立刻变成 `未运行`。右侧按钮用于在不关闭窗口的前提下停止 / 启动服务：运行中显示 `停止`，否则显示 `启动`。便携配置下这一行叫 `核心`、内容为 `随本窗口运行`，并且没有按钮：那里 core 是窗口的一个线程，不可能比窗口活得久 |
+| `后台服务` | 是否有 core 在应答，以及它的版本和运行时长；core 一停（例如 `thunet service stop`）就立刻变成 `未运行`。右侧按钮用于在不关闭窗口的前提下停止 / 启动服务：运行中显示 `停止`，否则显示 `启动`。便携配置下这一行叫 `核心`，按钮用法相同：那里的 core 是托盘宿主的线程，点「停止」结束该线程，点「启动」让托盘宿主重新把它跑起来 |
 | **连接** / **断开** / **刷新** | 手动操作，只启用当前有意义的那几个 |
 | 日志条 | 最近发生的事件，最新的在最下面 |
 
@@ -140,7 +140,7 @@
 
 **右键**弹出菜单：`显示窗口`、`隐藏窗口`、`连接`、`断开`、`退出`。
 
-关闭窗口只是隐藏 —— 程序继续工作。`退出` 只结束窗口和它的托盘图标，后台服务照常运行（与开机自启档位无关）；要停服务请用状态页的「停止」按钮或 `thunet service stop`。便携配置没有能在窗口之外活下来的服务——核心本身就是窗口的一个线程——但两者的生死绑在一起：关窗只是把两者一起藏起来，`退出` 才是真的结束它们。
+关闭窗口只结束窗口进程 —— 托盘图标保留、程序继续工作；点 `显示窗口` 会启动一个新的窗口进程，它从状态页开始，日志由 core 的历史补齐。`退出` 结束托盘宿主、它的托盘图标和窗口，后台服务照常运行（与开机自启档位无关）；要停服务请用状态页的「停止」按钮或 `thunet service stop`。便携配置没有能在它之外活下来的服务 —— 核心本身就是托盘宿主的线程 —— 所以 `退出` 会把两者一起结束。
 
 ### 提示消息
 
@@ -193,7 +193,7 @@ THUnet 也能在安卓上跑：同一个程序、同样的两个页面、同一�
 
 **启动服务** —— 窗口不会自己拉起后台服务：`后台服务` 一行显示 `未运行` 时，点它右边的 **启动**（或执行 `thunet service start`）。Windows 上如果服务还没注册，**启动** 会先注册服务（一次管理员授权），再让 SCM 启动它，不会另起一个用户进程。在服务重新应答之前，状态页顶部会一直有一条红色横幅说明这一点。**停止** 会结束整机服务，但窗口保持打开。
 
-唯一的例外是便携配置（`--state-dir` / `THUNET_STATE_DIR`）：两个平台行为一致，而且那里没有机器服务——核心默认是窗口的一个线程，也可以单独起一个进程。状态页的 `核心` 一行两种都能起停；`thunet service start|stop|restart` 在终端做同样的事（起停该状态目录的 core 进程，已打开的窗口会自动 attach），`service enable|disable|status` 则管本窗口自己的登录条目。只有 `install` / `uninstall` 被拒绝——要操作机器服务用 `thunet --machine service …`。提便携配置就是提它的目录：裸 `thunet` 是机器模式。
+唯一的例外是便携配置（`--state-dir` / `THUNET_STATE_DIR`）：两个平台行为一致，而且那里没有机器服务——核心默认是托盘宿主的线程，也可以单独起一个进程。状态页的 `核心` 一行两种都能起停；`thunet service start|stop|restart` 在终端做同样的事（起停该状态目录的 core 进程，宿主和已打开的窗口都会 attach），`service enable|disable|status` 则管程序自己的登录条目。只有 `install` / `uninstall` 被拒绝——要操作机器服务用 `thunet --machine service …`。提便携配置就是提它的目录：裸 `thunet` 是机器模式。
 
 **登录与注销** —— 用状态页的按钮、托盘菜单，或者 `thunet login` / `thunet logout`。如果会话已经存在，客户端会直接告诉你，而不是重复认证。
 
@@ -265,11 +265,11 @@ sudo netplan try
 窗口是默认模式；所有子命令都是可选的，同一个可执行文件兼顾两者。
 
 ```
-thunet                       # 托盘 + 窗口（等同于不带参数）
-thunet --minimized           # 启动后隐藏在托盘
+thunet                       # 托盘宿主 + 窗口（等同于不带参数）
+thunet --minimized           # 只启动托盘宿主，不打开窗口
 thunet core                  # 后台服务：真正持有网络会话
 thunet service <action>      # install/uninstall/enable/disable/start/stop/restart/status
-thunet quit                  # 让运行中的窗口退出，并等到它真正消失
+thunet quit                  # 让运行中的程序退出，并等到它真正消失
 thunet status                # JSON：服务自身状态 + 门户会话/流量
 thunet login                 # 认证：stdin 三行、-i 提问，--cmd/--bash 打印该敲的命令
 thunet logout                # 让服务注销
@@ -342,7 +342,7 @@ credentials: alice, saved for the next start
 online
 ```
 
-机器模式写的是服务（Linux 是 `thunet.service`，Windows 是 `thunet` 服务）；便携窗口写的是它自己的登录条目（`thunet-portable-<tag>.desktop`，或计划任务 `thunet-portable-<tag>-tray-<user>`），因为它没有服务可指，提示指向设置页的*登录时启动本窗口*。
+机器模式写的是服务（Linux 是 `thunet.service`，Windows 是 `thunet` 服务）；便携配置写的是它自己的登录条目（`thunet-portable-<tag>.desktop`，或计划任务 `thunet-portable-<tag>-tray-<user>`），因为它没有服务可指，提示指向设置页的*登录时启动*。
 
 接了管道或用了 `-i` 时，在登录结果之前一定会有 `credentials:` 这一行（`saved for the next start`、`this session only`，凭据不完整时是 `NOT saved`）。直接运行且服务已经用同一个账号在线时，它打印 `nothing to change`：既不发送凭据变更，也不再尝试登录。完全没有账号时（新机器、没有接管道也没用 `-i`），它会报错，提示把三行接进管道（或者用 `-i`），并指向 `thunet login --help`。
 
@@ -377,9 +377,9 @@ online
 
 隐私政策见 [PRIVACY.md](PRIVACY.md)。
 
-现在有两个目录：窗口的每用户偏好，以及 core 的整机状态。
+现在有两个目录：程序的每用户偏好，以及 core 的整机状态。
 
-| | 每用户（窗口） | 整机（core） |
+| | 每用户（程序） | 整机（core） |
 | --- | --- | --- |
 | Windows | `%APPDATA%\thunet\` | `%ProgramData%\thunet\` |
 | macOS | `~/Library/Application Support/thunet/` | 与每用户相同（无服务） |
@@ -468,7 +468,7 @@ MSI 是每机器安装（`Scope="perMachine"`），一次 UAC 换来的是：安
 | `start` / `stop` / `restart` | `systemctl …`，需要管理员 | `StartServiceW` / `ControlService`，需要管理员 |
 | `status` | `systemctl status` | `QueryServiceStatusEx` + `QueryServiceConfig` |
 
-core 一旦注册，就属于 systemd / 服务控制管理器管：窗口只会重连它，绝不在后台自己再 spawn 一个。`enable` / `disable` 只决定**下次开机**是否自动起，不改变当前是否在运行 —— 那是 `start` / `stop` 的事。便携模式（`THUNET_STATE_DIR`）下没有机器服务可操作：`enable`、`disable`、`status` 作用于本窗口自己的登录条目（「登录时启动本窗口」的 CLI 版），`start`、`stop`、`restart` 起停该状态目录的 core（独立进程，已打开的窗口会 attach 上去），只有 `install` / `uninstall` 被拒绝；要操作机器服务，用 `thunet --machine service …` 显式指明。
+core 一旦注册，就属于 systemd / 服务控制管理器管：前端只会重连它，绝不在后台自己再 spawn 一个。`enable` / `disable` 只决定**下次开机**是否自动起，不改变当前是否在运行 —— 那是 `start` / `stop` 的事。便携模式（`THUNET_STATE_DIR`）下没有机器服务可操作：`enable`、`disable`、`status` 作用于程序自己的登录条目（「登录时启动」的 CLI 版），`start`、`stop`、`restart` 起停该状态目录的 core（独立进程，宿主和已打开的窗口会 attach 上去），只有 `install` / `uninstall` 被拒绝；要操作机器服务，用 `thunet --machine service …` 显式指明。
 
 Linux 上服务由安装包提供，`thunet service start|stop|status` 立刻可用；便携安装需要先执行 `thunet service install`（管理员）。Windows 上服务由第一次选择服务档位、第一次点 **启动**（或 `thunet service install`）创建，之后 `start|stop|status` 都需要管理员授权。
 
@@ -605,13 +605,15 @@ pixi run -e package rpm        # Fedora: thunet-<version>-1.x86_64.rpm
 | `src/srun.rs` | 门户 HTTP 客户端、`ac_id` 探测、请求构造 |
 | `src/crypto.rs` | MD5、SHA-1、XXTEA 以及门户的 base64 字母表 |
 | `src/session.rs` | 状态机：刷新、登录、保活、注销、退避 |
-| `src/ui.rs` | 工作线程、窗口、托盘、提示条、日志条 |
+| `src/ui.rs` | 窗口进程：egui 窗口、提示条、日志条 |
 | `src/config.rs` | 设置读写、平台路径 |
 | `src/secret.rs` | 加密的凭据文件（所有平台同一套实现） |
-| `src/single.rs` | 单实例保护（再次启动会显示已有窗口） |
+| `src/single.rs` | 单实例保护，以及宿主 / 窗口之间的门铃 |
 | `src/shortcut/` | 各平台的桌面快捷方式创建 |
 | `src/i18n.rs` | 中文 / 英文字符串 |
 | `src/logline.rs` | 日志记录与 `[YYYY-MM-DD HH:MM:SS] [LEVEL] msg` 渲染 |
+| `src/tray_host.rs` | 桌面托盘宿主：托盘图标、core 连接、窗口进程的生命周期 |
+| `src/tray.rs` | 托盘宿主的托盘图标封装 |
 | `docs/protocol.md` | SRun3K 登录流程（见 §9） |
 | `packaging/`、`scripts/` | 安装包源码和辅助脚本 |
 
@@ -694,7 +696,7 @@ core 变成机器级之后不再使用文件 socket（`$XDG_RUNTIME_DIR/thunet/c
 
 如果希望 core 被停掉后普通用户也能零提权拉起，必须同时放宽两侧：Windows 上修改 core 服务的 DACL，把启动/停止权限授予 `INTERACTIVE`（即上面提到的“交互登录用户”安全标识）；Linux 上增加一条 polkit 规则，只允许对 `thunet.service` 执行 `start` 和 `stop`。本项目选择的是更严格的一侧：**两个平台上启动、停止 core 都只允许管理员**。core 由服务管理器在开机时启动、异常退出后自动重启；窗口只能通过提权助手请求操作，控制通道本身没有停止 core 的命令。
 
-控制通道对整机 core 没有 `Shutdown` 命令：状态页的 *停止* 按钮通过提权助手调用 SCM / systemd，授权规则处处一致。便携 core 接受 `Shutdown`：托管型会停掉自己的核心线程而窗口继续运行，手工 `thunet core` 则直接退出。窗口断开后，也不会由任何前端拉起整机 core。core 自己退出（致命错误、升级）时由服务管理器重启。
+控制通道对整机 core 没有 `Shutdown` 命令：状态页的 *停止* 按钮通过提权助手调用 SCM / systemd，授权规则处处一致。便携 core 接受 `Shutdown`：托管型会停掉自己的核心线程而托盘宿主（及其窗口）继续运行，手工 `thunet core` 则直接退出。前端断开后，也不会由任何前端拉起整机 core。core 自己退出（致命错误、升级）时由服务管理器重启。
 
 `host`、`https` 是**机器配置**，不是用户偏好。允许普通用户改 `host` 等于允许他把 core 指向自己的门户并读走密码：SRun 的 `info` 是用**服务器选择的 token** 加密的，服务器永远能解开。窗口和控制通道都不提供修改这些值的入口。
 
@@ -743,7 +745,7 @@ UI 从不打开 `credential.bin`：它发送 `SetCredentials`，只拿回一个�
 - Linux：包内提供带 `DynamicUser=yes` 和 `StateDirectory=thunet` 的 system unit；`postinst` 执行 `systemctl enable --now thunet.service`。
 - 本版本不迁移旧布局。如果旧版每用户安装留下了 `credential.bin`、`key.bin` 或 `systemd --user` 单元，请在启用服务前手动删除；残留文件会被直接忽略。
 - 真正的卸载会删除整机目录：Windows 上 MSI 删除服务后执行 `service-purge`，Linux 上 `postrm` 删除 `/var/lib/thunet`。账号、`credential.bin` 和 `key.bin` 因此不会在安装包移除后继续存在；升级、修复和重装则保留。
-- 便携/开发模式保留 `--state-dir`，核心直接跑在窗口自己的进程里；它不是受支持的多用户配置。由于每个自启动档位都要向 systemd / SCM 注册东西，便携模式下设置页会隐藏这一行（核心随窗口结束），改为提供「登录时启动本窗口」。`thunet service enable|disable|status` 作用于这个窗口条目；`start`、`stop`、`restart` 以独立进程起停该状态目录的 core（已打开的窗口随后 attach），只有 `install` / `uninstall` 仍被拒绝。任何命令加上 `--machine` 都会在这一次调用里忽略 `THUNET_STATE_DIR`（例如便携 shell 里执行 `thunet --machine service start`），Windows 安装包给 `quit` 传的也是它，这样从启动 msiexec 的那个 shell 继承来的变量就无法把它指向便携端点。
+- 便携/开发模式保留 `--state-dir`，核心直接跑在托盘宿主自己的进程里；它不是受支持的多用户配置。由于每个自启动档位都要向 systemd / SCM 注册东西，便携模式下设置页会隐藏这一行（核心随托盘宿主结束），改为提供「登录时启动」。`thunet service enable|disable|status` 作用于这个登录条目；`start`、`stop`、`restart` 以独立进程起停该状态目录的 core（宿主和已打开的窗口随后 attach），只有 `install` / `uninstall` 仍被拒绝。任何命令加上 `--machine` 都会在这一次调用里忽略 `THUNET_STATE_DIR`（例如便携 shell 里执行 `thunet --machine service start`），Windows 安装包给 `quit` 传的也是它，这样从启动 msiexec 的那个 shell 继承来的变量就无法把它指向便携端点。
 
 ## 14. 许可证
 

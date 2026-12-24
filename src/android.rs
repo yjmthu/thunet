@@ -62,7 +62,7 @@ pub extern "C" fn android_main(app: AndroidApp) {
   let cfg = crate::config::Config::load();
   // A second `android_main` in one process cannot build another event loop
   // (winit allows one). Saying so beats a splash screen that never goes away.
-  if let Err(err) = crate::ui::run(cfg, false, app) {
+  if let Err(err) = crate::ui::run(cfg, app) {
     crate::diag::line(&format!("android: ui exited: {err}"));
   }
 }

@@ -88,7 +88,7 @@ The window has exactly two pages, switched with the gear in the top-right corner
 | `Link` | Which interface carries the default route: `Ethernet` / `WLAN` / `Mobile data` (Android cellular) / `USB tethering` (a phone sharing its connection over USB), or `-` when there is no route at all, which is the same placeholder the rest of the column uses for a value that does not exist. Beside it, the campus service the session belongs to rides as a quiet tag (a dimmer shade than the link kind) whenever the portal names one: `Tsinghua-Secure` (802.1X, owned by the OS), `Tsinghua-IPv4`, `Tsinghua-IPv6`, `Tsinghua`, or the access policy of a wired link (`PermitALL`). Deployment suffixes such as `tsinghua-secure_new` are dropped so a rename does not look like a new service, and the raw value is on hover. With a cable and Wi-Fi both up the link kind is the one the OS actually routes on — the first thing to look at when a session appears to come and go |
 | `IPv4` / `IPv6` | The address this machine holds on the network it is using, each with a **Copy** button: the one the portal reports while a session is up, otherwise the local address of the current link (mobile data, another Wi-Fi, or a campus link still waiting for a login). `-` when there is no link at all. The IPv6 half only ever shows an address this machine itself holds (a link-local `fe80::` one is not one) and never the portal's word, which is IPv4-only: an empty cell means the operating system has no IPv6 address on that link even when the `Link` line says `v4+v6`, because families there are counted from the route the kernel has. The common cause is a Linux connection configured to ignore IPv6 — see [The IPv6 row is empty](#the-ipv6-row-is-empty) |
 | `Session traffic` | Bytes downloaded / uploaded during this session, as `↓ 1.2 GB` / `↑ 3.4 MB`. While the portal reports no session for this address the numbers are unknown and both counters read `↓ - B` / `↑ - B`: the arrows and the unit stay, so the row keeps its shape and never claims a session that has moved nothing |
-| `Service` | Whether a core is answering, with its version and uptime; it turns to `not running` as soon as the core is stopped. The button beside it stops or starts that process — like `thunet service stop`, it never closes the window. In a portable setup the row is called `Core`, says `runs in this window`, and has no button: there the core is a thread of the window and cannot outlive it |
+| `Service` | Whether a core is answering, with its version and uptime; it turns to `not running` as soon as the core is stopped. The button beside it stops or starts that process — like `thunet service stop`, it never closes the window. In a portable setup the row is called `Core` and the button works the same way: its core is a thread of the tray host, so Stop ends that thread and Start asks the tray host to run it again |
 | **Connect** / **Disconnect** / **Refresh** | Manual actions; only the ones that make sense are enabled |
 | Log strip | The most recent events, newest at the bottom |
 
@@ -148,7 +148,7 @@ A portable setup is marked as such in the taskbar and the tray: the window icon 
 
 **Right-click** for `Show window`, `Hide window`, `Connect`, `Disconnect` and `Quit`.
 
-Closing the window hides it — the app keeps working. `Quit` ends the window and its tray icon only: the background service keeps running, whatever the autostart mode says, and is stopped explicitly from the status page's *Stop* button or with `thunet service stop`. A portable setup has no service to outlive the window — the core *is* a thread of it — but the two are tied to the same lifecycle: closing only hides both, and `Quit` ends both.
+Closing the window only ends the window process — the tray icon stays and the app keeps working; `Show window` starts a fresh window, which opens on the Status page with the log filled from the core's history. `Quit` ends the tray host, its icon and its window: the background service keeps running, whatever the autostart mode says, and is stopped explicitly from the status page's *Stop* button or with `thunet service stop`. A portable setup has no service to outlive it — the core is a thread of the tray host — so `Quit` ends both.
 
 ### Feedback messages
 
@@ -201,7 +201,7 @@ Under *Wi-Fi change* and *Resident* sits one more row, **Allow background wake-u
 
 **Start the service** — the window never starts it by itself: while the `Service` row says `not running`, click **Start** next to it (or run `thunet service start`). On Windows, if the service is not registered yet, **Start** registers it first (one administrator prompt) and then asks the SCM to start it; it never falls back to a user-run process. A red banner at the top of the Status page says the same until a service answers again. **Stop** ends the machine service and leaves the window open.
 
-The one exception is a portable setup (`--state-dir` / `THUNET_STATE_DIR`), where both platforms behave identically and there is no machine service: the core is a thread of the window unless you start one of its own. The status page's `Core` row starts and stops it either way; `thunet service start|stop|restart` does the same from a terminal (a core process of that state directory, which an open window attaches to), and `service enable|disable|status` control the window's own login entry. Only `install`/`uninstall` are refused — `thunet --machine service …` is the way to the machine service. Naming a portable setup means naming its directory: a bare `thunet` is machine mode.
+The one exception is a portable setup (`--state-dir` / `THUNET_STATE_DIR`), where both platforms behave identically and there is no machine service: the core is a thread of the tray host unless you start one of its own. The status page's `Core` row starts and stops it either way; `thunet service start|stop|restart` does the same from a terminal (a core process of that state directory, which the host and an open window attach to), and `service enable|disable|status` control the app's own login entry. Only `install`/`uninstall` are refused — `thunet --machine service …` is the way to the machine service. Naming a portable setup means naming its directory: a bare `thunet` is machine mode.
 
 **Log in and out** — use the buttons on the Status page, the tray menu, or `thunet login` / `thunet logout`. If a session already exists the client says so instead of authenticating twice.
 
@@ -273,11 +273,11 @@ Nothing here is campus-specific: a link with no global IPv6 address shows an emp
 The window is the default mode; every subcommand is optional, and the same executable does both jobs.
 
 ```
-thunet                       # tray + window (same as no arguments)
-thunet --minimized           # start hidden in the tray
+thunet                       # tray host + window (same as no arguments)
+thunet --minimized           # start the tray host without a window
 thunet core                  # background service: owns the network session
 thunet service <action>      # install/uninstall/enable/disable/start/stop/restart/status
-thunet quit                  # ask the running window to exit and wait until it is gone
+thunet quit                  # ask the running app to exit and wait until it is gone
 thunet status                # JSON: service state + portal session/traffic
 thunet login                 # authenticate: stdin three lines, -i to ask, --cmd/--bash for the line
 thunet logout                # ask the service to de-authenticate
@@ -302,7 +302,7 @@ thunet completions fish > ~/.config/fish/completions/thunet.fish
 
 The `.deb`, the pacman package and the RPM package already install bash, zsh and fish completions under `/usr/share`, so they work right after `apt install` on Debian/Ubuntu, `pacman -U` on Arch and `dnf install` on Fedora with nothing to set up.
 
-The window is only a *frontend*. The network session lives in `thunet core`, which the window talks to over a machine-wide local socket (a named pipe on Windows, an abstract Unix socket on Linux). The window never starts that process on its own: it comes from autostart, `thunet service start`, or the *Start* button on the status page. Closing the window therefore keeps you online, and the core is the half that can start at boot — a systemd **system** unit on Linux, a **Windows service** on Windows, both registered by the *Start with the system* setting. Registering, starting and stopping the service needs administrator rights on both platforms.
+The tray host is the desktop frontend that stays running: it owns the tray icon, the single-instance guard and the core link, and it starts the window process on demand, so nothing of the GPU driver or the font stack stays resident while the window is closed. The window is only a *frontend*. The network session lives in `thunet core`, which the frontend talks to over a machine-wide local socket (a named pipe on Windows, an abstract Unix socket on Linux). The frontend never starts that process on its own: it comes from autostart, `thunet service start`, or the *Start* button on the status page. Closing the window therefore keeps you online, and the core is the half that can start at boot — a systemd **system** unit on Linux, a **Windows service** on Windows, both registered by the *Start with the system* setting. Registering, starting and stopping the service needs administrator rights on both platforms.
 
 `status`, `login`, `logout` and `ac-id` are frontends too: they ask the running service over that same socket instead of contacting the portal themselves, so there is exactly one owner of the session. With no service running they stop with an error naming the command that starts it — they never fall back to a second, unmanaged connection.
 
@@ -350,7 +350,7 @@ credentials: alice, saved for the next start
 online
 ```
 
-Machine mode names the service (`thunet.service` on Linux, the `thunet` service on Windows); a portable window names its own login entry instead (`thunet-portable-<tag>.desktop`, or the `thunet-portable-<tag>-tray-<user>` task), because it has no service to point at, and its hint points at *Start this window at login* in the settings page.
+Machine mode names the service (`thunet.service` on Linux, the `thunet` service on Windows); a portable setup names its own login entry instead (`thunet-portable-<tag>.desktop`, or the `thunet-portable-<tag>-tray-<user>` task), because it has no service to point at, and its hint points at *Start at login* in the settings page.
 
 A pair that was piped or asked for always produces the `credentials:` line (`saved for the next start`, `this session only`, or `NOT saved` when the pair was incomplete) before the result of the login itself. A bare `login` on a service that is already online with the same account prints `nothing to change` instead: no credential change is sent and no login is attempted. With no account anywhere — a fresh machine and nothing piped — it stops with an error that says to pipe the three lines (or use `-i`) and points at `thunet login --help`.
 
@@ -385,9 +385,9 @@ The password has no `argv` form at all: it is only ever read from stdin, so it n
 
 The app's privacy policy is in [PRIVACY.md](PRIVACY.md).
 
-There are two directories: the window's per-user preferences and the core's machine-wide state.
+There are two directories: the app's per-user preferences and the core's machine-wide state.
 
-| | Per-user (window) | Machine-wide (core) |
+| | Per-user (app) | Machine-wide (core) |
 | --- | --- | --- |
 | Windows | `%APPDATA%\thunet\` | `%ProgramData%\thunet\` |
 | macOS | `~/Library/Application Support/thunet/` | same as per-user (no service) |
@@ -478,7 +478,7 @@ The package ships the system unit; a portable install can write it with `thunet 
 | `start` / `stop` / `restart` | `systemctl …`, administrator only | `StartServiceW`, `ControlService`, administrator only |
 | `status` | `systemctl status` | `QueryServiceStatusEx` + `QueryServiceConfig` |
 
-Once the core is registered it belongs to systemd / the Service Control Manager: the window only reconnects to it and never spawns one behind the manager's back. `enable` and `disable` only decide what happens at the **next** boot; they never start or stop the running core — that is what `start` and `stop` are for. In portable mode (`THUNET_STATE_DIR`) there is no machine service to address: `enable`, `disable` and `status` operate on the window's own login entry (the CLI half of *Start this window at login*), `start`, `stop` and `restart` run and end a core of that state directory (a process of its own, which an open window attaches to), and only `install`/`uninstall` are refused; `thunet --machine service …` is the explicit way to the machine service.
+Once the core is registered it belongs to systemd / the Service Control Manager: the frontend only reconnects to it and never spawns one behind the manager's back. `enable` and `disable` only decide what happens at the **next** boot; they never start or stop the running core — that is what `start` and `stop` are for. In portable mode (`THUNET_STATE_DIR`) there is no machine service to address: `enable`, `disable` and `status` operate on the app's own login entry (the CLI half of *Start at login*), `start`, `stop` and `restart` run and end a core of that state directory (a process of its own, which the host and an open window attach to), and only `install`/`uninstall` are refused; `thunet --machine service …` is the explicit way to the machine service.
 
 On Linux the unit is written on first start even with autostart off, so `thunet service start|stop|status` works right away. On Windows the service is created by `thunet service install` (or by picking a service mode, or by the status page's **Start**), and `start|stop|status` then work without any further prompt.
 
@@ -660,15 +660,16 @@ Notes:
 | `src/srun.rs` | portal HTTP client, `ac_id` detection, request building |
 | `src/crypto.rs` | MD5, SHA-1, XXTEA and the portal base64 alphabet |
 | `src/session.rs` | state machine: refresh, login, logout, backoff |
-| `src/ui.rs` | worker thread, window, tray, toasts, log strip |
+| `src/ui.rs` | window process: egui window, toasts, log strip |
 | `src/config.rs` | settings load/save, platform paths |
 | `src/secret.rs` | sealed credential file (one implementation for every platform) |
-| `src/single.rs` | single-instance guard (second launch shows the first window) |
+| `src/single.rs` | single-instance guard and the host/window doorbells |
 | `src/shortcut/` | desktop shortcut creation per platform |
 | `src/i18n.rs` | Chinese/English strings |
 | `src/logline.rs` | log record and `[YYYY-MM-DD HH:MM:SS] [LEVEL] msg` rendering |
 | `src/android.rs` | Android entry point: state directory, logging, panic hook, `android_main` |
-| `src/tray.rs` | tray façade (inert on Android) |
+| `src/tray_host.rs` | desktop tray host: tray icon, core link, window process lifecycle |
+| `src/tray.rs` | tray icon façade for the tray host |
 | `android/` | Gradle project: `ThunetActivity`, manifest, network security config, icons |
 | `docs/protocol.md` | SRun3K login walkthrough (see §9) |
 | `packaging/`, `scripts/` | installer sources and helper scripts |
@@ -752,7 +753,7 @@ A filesystem socket (`$XDG_RUNTIME_DIR/thunet/control.sock`) is deliberately not
 
 If zero-elevation recovery after the core is stopped were required, both sides would have to be opened up: on Windows, grant `INTERACTIVE` (the well-known SID for users logged on interactively, mentioned above) start/stop rights on the core service's DACL; on Linux, add a polkit rule that allows only `start` and `stop` on `thunet.service`. This project chooses the stricter side: **starting and stopping the core is administrator-only on both platforms**. The service manager starts it at boot and restarts it after a crash; the window can only ask the elevation helper, and the control channel has no command that stops the core.
 
-The machine core has no `Shutdown` command on the control channel: the status page's *Stop* button calls SCM / systemd through the elevation helper, so the same authorization applies everywhere. A portable core does accept `Shutdown`: a hosted one stops its own core thread and leaves the window running, and a hand-started `thunet core` exits. After the window disconnects, no frontend starts a machine core on its own. A core that exits by itself (fatal error, upgrade) is restarted by the service manager.
+The machine core has no `Shutdown` command on the control channel: the status page's *Stop* button calls SCM / systemd through the elevation helper, so the same authorization applies everywhere. A portable core does accept `Shutdown`: a hosted one stops its own core thread and leaves the tray host (and its window) running, and a hand-started `thunet core` exits. After the frontend disconnects, no frontend starts a machine core on its own. A core that exits by itself (fatal error, upgrade) is restarted by the service manager.
 
 `host` and `https` are **machine configuration**, not user preferences. Letting an ordinary user change `host` would let them point the core at a portal they control and read the password: the SRun login encrypts `info` with a token chosen by the server, so the server can always decrypt it. The window and the control channel expose no way to change these values.
 
@@ -801,7 +802,7 @@ Two more practices for shared machines:
 - Linux: the package ships a system unit with `DynamicUser=yes` and `StateDirectory=thunet`; `postinst` runs `systemctl enable --now thunet.service`.
 - This version does not migrate older layouts. If an older per-user install left a `credential.bin`, `key.bin` or `systemd --user` unit behind, remove it by hand before enabling the service; leftover files are simply ignored.
 - A real uninstall removes the machine directory: on Windows the MSI runs `service-purge` after deleting the service, on Linux `postrm` removes `/var/lib/thunet`. The account, `credential.bin` and `key.bin` therefore do not outlive the package. An upgrade, a repair or a reinstall keeps them.
-- Portable/dev mode keeps `--state-dir` and a core that runs inside the window's own process; it is not the supported multi-user configuration. Because every autostart mode registers something with systemd / the SCM, the settings page hides that row in portable mode (the core ends with the window) and offers *Start this window at login* instead. `thunet service enable|disable|status` act on that window entry; `start`, `stop` and `restart` run and end a core of the state directory as a process of its own (which an open window then attaches to), and only `install`/`uninstall` are refused. Adding `--machine` to any command makes it ignore `THUNET_STATE_DIR` for that one invocation (`thunet --machine service start` from a portable shell), which is also what the Windows installer passes to `quit`, so a variable inherited from the shell that started msiexec cannot retarget it at a portable endpoint.
+- Portable/dev mode keeps `--state-dir` and a core that runs inside the tray host's own process; it is not the supported multi-user configuration. Because every autostart mode registers something with systemd / the SCM, the settings page hides that row in portable mode (the core ends with the tray host) and offers *Start at login* instead. `thunet service enable|disable|status` act on that login entry; `start`, `stop` and `restart` run and end a core of the state directory as a process of its own (which the host and an open window then attach to), and only `install`/`uninstall` are refused. Adding `--machine` to any command makes it ignore `THUNET_STATE_DIR` for that one invocation (`thunet --machine service start` from a portable shell), which is also what the Windows installer passes to `quit`, so a variable inherited from the shell that started msiexec cannot retarget it at a portable endpoint.
 
 ## 14. License
 

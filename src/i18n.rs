@@ -57,9 +57,9 @@ pub struct Texts {
   pub autostart_off: &'static str,
   pub autostart_core: &'static str,
   pub autostart_all: &'static str,
-  /// The portable window's autostart switch. Machine mode offers the three
+  /// The portable setup's autostart switch. Machine mode offers the three
   /// modes above instead, because they include the core service; a portable
-  /// run has no service, so its one entry is the login item for this window.
+  /// run has no service, so its one entry is the login item for the app.
   pub portable_autostart: &'static str,
   pub start_minimized: &'static str,
   /// Sign in by itself right after the core starts.
@@ -267,11 +267,10 @@ pub struct Texts {
   pub devices_title: &'static str,
   /// Status-page row describing the background service process.
   pub service: &'static str,
-  /// The same row in portable mode, where the core is a thread of the window
-  /// unless this process hosts none (`service start` runs one of its own).
+  /// The same row in portable mode, where the core is a thread of the tray
+  /// host unless a `service start` core of its own is running.
   pub core_row: &'static str,
-  /// Its status words. The same two pairs describe where the core lives: a
-  /// thread of this window here, a process of its own there.
+  /// Its status words: whether the portable core is running.
   pub core_running: &'static str,
   pub core_gone: &'static str,
   pub service_running: &'static str,
@@ -294,8 +293,8 @@ pub struct Texts {
   /// when it provably did not; none of them uses a colon.
   pub service_started: &'static str,
   pub service_stopped: &'static str,
-  /// Toasts for the same button in a portable window, where there is no
-  /// service to name - the core is a thread of that window.
+  /// Toasts for the same button in a portable setup, where there is no
+  /// service to name.
   pub core_started: &'static str,
   pub core_stopped: &'static str,
   pub service_start_failed: &'static str,
@@ -383,7 +382,7 @@ impl crate::proto::LinkKind {
 static ZH: Texts = Texts {
   connect: "连接",
   settings: "设置",
-  back: "← 返回",
+  back: "返回",
   disconnect: "断开",
   refresh: "刷新",
   copy: "复制",
@@ -391,7 +390,7 @@ static ZH: Texts = Texts {
   autostart_off: "关闭",
   autostart_core: "仅服务",
   autostart_all: "服务和托盘",
-  portable_autostart: "登录时启动本窗口",
+  portable_autostart: "登录时启动",
   start_minimized: "启动时最小化到托盘",
   auto_connect: "启动时自动连接",
   keep_online: "保持连接",
@@ -500,8 +499,8 @@ static ZH: Texts = Texts {
   devices_title: "校园网在线设备：",
   service: "后台服务",
   core_row: "核心",
-  core_running: "线程运行中",
-  core_gone: "线程未运行",
+  core_running: "运行中",
+  core_gone: "未运行",
   service_running: "进程运行中",
   service_gone: "进程未运行",
   service_down: "后台服务当前没有运行，暂时无法连接或保持在线，点「启动」按钮即可恢复。",
@@ -512,8 +511,8 @@ static ZH: Texts = Texts {
   service_restart: "重启",
   service_started: "后台服务已启动",
   service_stopped: "后台服务已停止",
-  core_started: "核心线程已启动",
-  core_stopped: "核心线程已停止",
+  core_started: "核心已启动",
+  core_stopped: "核心已停止",
   service_start_failed: "后台服务启动失败",
   service_stop_failed: "后台服务停止失败",
   service_starting: "正在启动后台服务，请稍候…",
@@ -543,7 +542,7 @@ static ZH: Texts = Texts {
 static EN: Texts = Texts {
   connect: "Connect",
   settings: "Settings",
-  back: "← Back",
+  back: "Back",
   disconnect: "Disconnect",
   refresh: "Refresh",
   copy: "Copy",
@@ -551,7 +550,7 @@ static EN: Texts = Texts {
   autostart_off: "Off",
   autostart_core: "Service only",
   autostart_all: "Service and tray",
-  portable_autostart: "Start this window at login",
+  portable_autostart: "Start at login",
   start_minimized: "Start minimised to tray",
   auto_connect: "Connect on startup",
   keep_online: "Stay online",
@@ -628,7 +627,9 @@ static EN: Texts = Texts {
   theme_light: "Light",
   theme_dark: "Dark",
   lang_auto: "System",
-  lang_zh: "中文",
+  // English deliberately spells it out: the English interface loads no CJK
+  // font, so "中文" would be two tofu boxes in the dropdown.
+  lang_zh: "Chinese",
   lang_en: "English",
   online: "Online",
   offline: "Offline",
@@ -660,8 +661,8 @@ static EN: Texts = Texts {
   devices_title: "Online devices: ",
   service: "Service",
   core_row: "Core",
-  core_running: "thread running",
-  core_gone: "thread not running",
+  core_running: "running",
+  core_gone: "not running",
   service_running: "process running",
   service_gone: "process not running",
   service_down: "The background service is not running, so you cannot sign in or stay online. Use the Start button to bring it back.",
@@ -672,8 +673,8 @@ static EN: Texts = Texts {
   service_restart: "Restart",
   service_started: "Service started",
   service_stopped: "Service stopped",
-  core_started: "Core thread started",
-  core_stopped: "Core thread stopped",
+  core_started: "Core started",
+  core_stopped: "Core stopped",
   service_start_failed: "Service failed to start",
   service_stop_failed: "Service failed to stop",
   service_starting: "Starting the background service…",

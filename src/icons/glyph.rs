@@ -230,6 +230,49 @@ pub fn heading_icon(
   .tint(color)
 }
 
+/// The round status mark in front of the state word.
+///
+/// Painted instead of the `●` character: the bundled proportional fonts have
+/// no U+25CF (only the monospace Hack does), so a window without the CJK
+/// fallback - the English interface - drew a tofu box there.
+pub fn status_dot(ui: &mut egui::Ui, color: egui::Color32) -> egui::Response {
+  // Twice the 9 px disc the state line first drew, then 16 px; the hit box
+  // keeps the line height and the hover target of a label.
+  const SIDE: f32 = 20.0;
+  const RADIUS: f32 = 8.0;
+  let (rect, resp) = ui.allocate_exact_size(egui::vec2(SIDE, SIDE), egui::Sense::hover());
+  ui.painter().circle_filled(rect.center(), RADIUS, color);
+  resp
+}
+
+/// Up or down arrow for the traffic row, drawn instead of `↑`/`↓`.
+///
+/// Those two code points are missing from the bundled proportional fonts as
+/// well, so painting them keeps the row independent of which font carries a
+/// CJK fallback.
+pub fn paint_arrow_icon(painter: &egui::Painter, rect: egui::Rect, up: bool, ink: egui::Color32) {
+  let painter = painter.with_clip_rect(rect.intersect(painter.clip_rect()));
+  painter.extend(arrow_shapes(rect, up, ink));
+}
+
+/// The arrow strokes on a 16 × 16 grid scaled into the largest centred square
+/// of `rect`, so a non-square allocation cannot stretch the head.
+fn arrow_shapes(rect: egui::Rect, up: bool, ink: egui::Color32) -> Vec<egui::Shape> {
+  let side = rect.width().min(rect.height());
+  let square = egui::Rect::from_center_size(rect.center(), egui::vec2(side, side));
+  let s = side / 16.0;
+  let at = |x: f32, y: f32| {
+    let y = if up { 16.0 - y } else { y };
+    square.min + egui::vec2(x * s, y * s)
+  };
+  let stroke = egui::Stroke::new((1.6 * s).max(1.2), ink);
+  vec![
+    egui::Shape::line_segment([at(8.0, 3.0), at(8.0, 13.0)], stroke),
+    egui::Shape::line_segment([at(3.8, 8.8), at(8.0, 13.0)], stroke),
+    egui::Shape::line_segment([at(12.2, 8.8), at(8.0, 13.0)], stroke),
+  ]
+}
+
 /// The copy mark: two overlapping sheets, the front one filled with the row's
 /// background so its outline reads as being in front.
 ///
@@ -333,6 +376,24 @@ mod tests {
     let centre = |img: &egui::ColorImage| img.pixels[32 * 64 + 32].a();
     assert_eq!(centre(&open), 255, "the open eye has a pupil");
     assert_eq!(centre(&closed), 0, "the closed eye is only a lid");
+  }
+
+  /// The traffic arrows are lines inside their box; an arithmetic slip in the
+  /// grid would paint over the neighbouring column.
+  #[test]
+  fn the_traffic_arrows_stay_in_their_box() {
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(10.0, 16.0));
+    for up in [false, true] {
+      let shapes = arrow_shapes(rect, up, egui::Color32::BLACK);
+      assert_eq!(shapes.len(), 3, "one shaft and two head strokes");
+      for shape in &shapes {
+        let bounds = shape.visual_bounding_rect();
+        assert!(
+          rect.expand(0.6).contains_rect(bounds),
+          "the arrow paints outside its box: {bounds:?}"
+        );
+      }
+    }
   }
 
   /// The copy mark has to stay inside its box: its two sheets are offset from

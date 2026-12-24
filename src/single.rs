@@ -51,6 +51,54 @@ pub fn quit_and_wait(timeout: std::time::Duration) -> Result<(), String> {
   imp::quit_and_wait(timeout)
 }
 
+/// Consume a pending "bring the window to the front" request from the tray host.
+///
+/// The host sends this when Show is chosen while a window process already runs;
+/// that window is always visible, so the request only raises it.
+pub fn window_show_requested() -> bool {
+  imp::window_show_requested()
+}
+
+/// Consume a pending "close the window" request from the tray host.
+///
+/// Hide in the tray menu and a host quit both close the window process, which
+/// exits instead of hiding: the tray host is what stays alive.
+pub fn window_close_requested() -> bool {
+  imp::window_close_requested()
+}
+
+/// Ask the window process to bring itself to the front.
+pub fn request_window_show() {
+  imp::request_window_show();
+}
+
+/// Ask the window process to close.
+pub fn request_window_close() {
+  imp::request_window_close();
+}
+
+/// Consume a pending "start the core" request from a window.
+///
+/// Only a setup whose core is not a system service (portable, or macOS) needs
+/// this: the core is then a thread of the tray host, so the window cannot host
+/// one of its own.
+pub fn core_start_requested() -> bool {
+  imp::core_start_requested()
+}
+
+/// Ask the tray host to start the core it hosts.
+pub fn request_core_start() {
+  imp::request_core_start();
+}
+
+/// Drop requests left over from a previous window process.
+///
+/// The host calls this right before it starts a new window, so a close or show
+/// meant for the previous one cannot act on the new one.
+pub fn clear_window_requests() {
+  imp::clear_window_requests();
+}
+
 /// Raise the machine-wide "every window ends" signal.
 ///
 /// The per-user doorbells above cannot cross a session, and the core that used
@@ -174,7 +222,7 @@ mod imp {
     CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, WAIT_OBJECT_0,
   };
   use windows_sys::Win32::System::Threading::{
-    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, OpenEventW, OpenMutexW, SetEvent,
+    CreateEventW, CreateMutexW, EVENT_MODIFY_STATE, OpenEventW, OpenMutexW, ResetEvent, SetEvent,
     WaitForSingleObject,
   };
 
@@ -186,6 +234,11 @@ mod imp {
 
   /// Auto-reset event that asks the primary instance to quit for good.
   static QUIT: AtomicIsize = AtomicIsize::new(0);
+
+  /// Auto-reset events between the tray host and its window process.
+  static WINDOW_SHOW: AtomicIsize = AtomicIsize::new(0);
+  static WINDOW_CLOSE: AtomicIsize = AtomicIsize::new(0);
+  static CORE_START: AtomicIsize = AtomicIsize::new(0);
 
   /// Session-local names: one window per session **and state directory**.
   ///
@@ -203,6 +256,15 @@ mod imp {
       r"Local\thunet-{}-single-instance",
       crate::config::state_tag()
     )
+  }
+  fn window_show_name() -> String {
+    format!(r"Local\thunet-{}-window-show", crate::config::state_tag())
+  }
+  fn window_close_name() -> String {
+    format!(r"Local\thunet-{}-window-close", crate::config::state_tag())
+  }
+  fn core_start_name() -> String {
+    format!(r"Local\thunet-{}-core-start", crate::config::state_tag())
   }
 
   /// Primary-instance mutex. Kept here (not in the `Guard`) so a process that
@@ -233,6 +295,15 @@ mod imp {
       let quit = wide(&quit_name());
       let quit = unsafe { CreateEventW(std::ptr::null(), 0, 0, quit.as_ptr()) };
       QUIT.store(quit as isize, Ordering::Relaxed);
+      for (slot, name) in [
+        (&WINDOW_SHOW, window_show_name()),
+        (&WINDOW_CLOSE, window_close_name()),
+        (&CORE_START, core_start_name()),
+      ] {
+        let ev = wide(&name);
+        let ev = unsafe { CreateEventW(std::ptr::null(), 0, 0, ev.as_ptr()) };
+        slot.store(ev as isize, Ordering::Relaxed);
+      }
       return Some(super::Guard {});
     }
 
@@ -264,6 +335,73 @@ mod imp {
     let handle = QUIT.load(Ordering::Relaxed);
     // SAFETY: the handle is a live auto-reset event (0 is checked above).
     handle != 0 && unsafe { WaitForSingleObject(handle as _, 0) == WAIT_OBJECT_0 }
+  }
+
+  /// Signal one of the events the host owns.
+  fn signal(slot: &AtomicIsize) {
+    let handle = slot.load(Ordering::Relaxed);
+    if handle != 0 {
+      // SAFETY: the handle came from CreateEventW and lives with the host.
+      unsafe { SetEvent(handle as _) };
+    }
+  }
+
+  /// Open one of the host's named events, wait a zero interval, close it.
+  fn take_named(name: &str) -> bool {
+    let name = wide(name);
+    // SAFETY: plain Win32 calls on a NUL-terminated name that outlives them.
+    let handle = unsafe { OpenEventW(SYNCHRONIZE, 0, name.as_ptr()) };
+    if handle.is_null() {
+      return false;
+    }
+    // SAFETY: the handle came from OpenEventW with SYNCHRONIZE.
+    let signaled = unsafe { WaitForSingleObject(handle, 0) == WAIT_OBJECT_0 };
+    unsafe { CloseHandle(handle) };
+    signaled
+  }
+
+  pub fn window_show_requested() -> bool {
+    take_named(&window_show_name())
+  }
+
+  pub fn window_close_requested() -> bool {
+    take_named(&window_close_name())
+  }
+
+  pub fn request_window_show() {
+    signal(&WINDOW_SHOW);
+  }
+
+  pub fn request_window_close() {
+    signal(&WINDOW_CLOSE);
+  }
+
+  pub fn core_start_requested() -> bool {
+    let handle = CORE_START.load(Ordering::Relaxed);
+    // SAFETY: the handle is a live auto-reset event (0 is checked above).
+    handle != 0 && unsafe { WaitForSingleObject(handle as _, 0) == WAIT_OBJECT_0 }
+  }
+
+  pub fn request_core_start() {
+    let name = wide(&core_start_name());
+    // SAFETY: plain Win32 calls on a NUL-terminated name that outlives them.
+    let handle = unsafe { OpenEventW(EVENT_MODIFY_STATE, 0, name.as_ptr()) };
+    if !handle.is_null() {
+      unsafe {
+        SetEvent(handle);
+        CloseHandle(handle);
+      }
+    }
+  }
+
+  pub fn clear_window_requests() {
+    for slot in [&WINDOW_SHOW, &WINDOW_CLOSE, &CORE_START] {
+      let handle = slot.load(Ordering::Relaxed);
+      if handle != 0 {
+        // SAFETY: the handle came from CreateEventW and lives with the host.
+        unsafe { ResetEvent(handle as _) };
+      }
+    }
   }
 
   /// Ring the quit doorbell and poll until the instance name is gone.
@@ -723,6 +861,18 @@ mod imp {
     lock_path().with_extension("quit")
   }
 
+  fn window_show_path() -> PathBuf {
+    lock_path().with_extension("window.show")
+  }
+
+  fn window_close_path() -> PathBuf {
+    lock_path().with_extension("window.close")
+  }
+
+  fn core_start_path() -> PathBuf {
+    lock_path().with_extension("core.start")
+  }
+
   /// A lock file whose contents are the owner's pid. A leftover file from a
   /// crashed run is reaped when that pid no longer exists.
   pub fn acquire() -> Option<super::Guard> {
@@ -739,6 +889,7 @@ mod imp {
           // A quit marker left by an installer for the *previous* instance must
           // not end this one.
           let _ = std::fs::remove_file(quit_path());
+          clear_window_requests();
           return Some(super::Guard { path });
         }
         Err(_) => {
@@ -761,22 +912,51 @@ mod imp {
   }
 
   pub fn show_requested() -> bool {
-    let flag = show_path();
-    if flag.exists() {
-      let _ = std::fs::remove_file(&flag);
-      return true;
-    }
-    false
+    take_flag(&show_path())
   }
 
   /// Same marker file, a different meaning: "end, do not hide".
   pub fn quit_requested() -> bool {
-    let flag = quit_path();
-    if flag.exists() {
-      let _ = std::fs::remove_file(&flag);
-      return true;
+    take_flag(&quit_path())
+  }
+
+  fn take_flag(path: &std::path::Path) -> bool {
+    if path.exists() {
+      let _ = std::fs::remove_file(path);
+      true
+    } else {
+      false
     }
-    false
+  }
+
+  pub fn window_show_requested() -> bool {
+    take_flag(&window_show_path())
+  }
+
+  pub fn window_close_requested() -> bool {
+    take_flag(&window_close_path())
+  }
+
+  pub fn request_window_show() {
+    let _ = std::fs::write(window_show_path(), b"");
+  }
+
+  pub fn request_window_close() {
+    let _ = std::fs::write(window_close_path(), b"");
+  }
+
+  pub fn core_start_requested() -> bool {
+    take_flag(&core_start_path())
+  }
+
+  pub fn request_core_start() {
+    let _ = std::fs::write(core_start_path(), b"");
+  }
+
+  pub fn clear_window_requests() {
+    let _ = std::fs::remove_file(window_show_path());
+    let _ = std::fs::remove_file(window_close_path());
+    let _ = std::fs::remove_file(core_start_path());
   }
 
   /// Write the quit marker and wait for the lock file to disappear.
